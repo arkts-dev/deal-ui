@@ -192,6 +192,15 @@ final class UiBorrowedValueChecker {
                     body.expression(loop.condition());
                     body.block(loop.body());
                 });
+            } else if (statement instanceof deal.ast.ForStatement loop) {
+                Analyzer body = new Analyzer(this);
+                if (loop.initializer()!=null) body.statement(loop.initializer());
+                body.loopFixedPoint(iteration -> {
+                    iteration.expression(loop.condition());
+                    iteration.block(loop.body());
+                    iteration.expression(loop.update());
+                });
+                merge(body);
             } else if (statement instanceof ForOfStatement loop) {
                 expression(loop.iterable());
                 Analyzer body = new Analyzer(this);

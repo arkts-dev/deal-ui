@@ -625,7 +625,7 @@ public final class UiFrameworkTest {
         Files.writeString(framework.resolve("ui/shared.deal"), "export class Shared { value: number ; }\n");
         Files.writeString(framework.resolve("ui/nested/policy.deal"), "import * as common from  \"../shared\" ;\nexport function value(): number { let item: common.Shared = {value: 1}; return item.value; }\n");
         Files.writeString(application.resolve("feature/helper.deal"), "import * as sharedAlias from \"../../framework/ui/shared\";\nimport * as policyAlias from \"../../framework/ui/nested/policy.deal\";\nexport function helper(): number { return policyAlias.value() + 1; }\n");
-        String logic = "import * as helperAlias from \"./feature/helper\" ;\nimport * as duplicateAlias from \"../framework/ui/./shared\";\nimport * as strings from \"std/string\";\n// from \"../framework/ui/shared\"\nexport class State { value: number ; shared: duplicateAlias.Shared; }\nexport function untouched(): string { return strings.trim(\"from \\\"../framework/ui/shared\\\"\"); }\nexport function initialState(): State { return {value: 0, shared: {value: 3}}; }\nexport function main(): void { return; }\n";
+        String logic = "import * as helperAlias from \"./feature/helper\" ;\nimport * as duplicateAlias from \"../framework/ui/./shared\";\n// from \"../framework/ui/shared\"\nexport class State { value: number ; shared: duplicateAlias.Shared; }\nexport function untouched(): string { return \"from \\\"../framework/ui/shared\\\"\".trim(); }\nexport function initialState(): State { return {value: 0, shared: {value: 3}}; }\nexport function main(): void { return; }\n";
         Files.writeString(application.resolve("app.deal"), logic);
         Files.writeString(application.resolve("pack.dealui-pack"), "export class TextProps { value: string = \"\"; }\nexport component Text(props: TextProps): View { capability \"renderer.swing.text\"; }\n");
         Files.writeString(application.resolve("app.dealui"), "import * as app from \"./app\";\nimport * as ui from \"./pack.dealui-pack\";\n// @ui-root\nexport view App(state: app.State): View { ui.Text(value: \"ok\") }\n");
@@ -635,8 +635,7 @@ public final class UiFrameworkTest {
         String stagedApp = Files.readString(staged.resolve("application/app.deal"));
         String stagedHelper = Files.readString(staged.resolve("application/feature/helper.deal"));
         check(stagedApp.contains("import * as helperAlias from \"./feature/helper\" ;") && stagedApp.contains("import * as duplicateAlias from \"../framework/ui/shared\";"), "cross-root imports use stable logical prefixes");
-        check(stagedApp.contains("strings.trim(\"from \\\"../framework/ui/shared\\\"\")") && stagedApp.contains("// from \"../framework/ui/shared\""), "unrelated strings and comments are preserved");
-        check(stagedApp.contains("from \"std/string\"") && !Files.exists(staged.resolve("stdlib/string.d.deal")), "canonical compiler-recognized standard imports remain intact without staged declarations");
+        check(stagedApp.contains("\"from \\\"../framework/ui/shared\\\"\".trim()") && stagedApp.contains("// from \"../framework/ui/shared\""), "unrelated strings and comments are preserved");
         check(stagedHelper.contains("from \"../../framework/ui/nested/policy\"") && Files.isRegularFile(staged.resolve("framework/ui/nested/policy.deal")), "transitive dependencies preserve approved-root layout");
         check(Files.readString(staged.resolve("framework/ui/nested/policy.deal")).contains("from  \"../shared\""), "transitive import token formatting is preserved");
         check(Files.readString(staged.resolve("ui_application.deal")).contains("from \"./application/app\""), "generated application import uses the logical application prefix");
@@ -663,15 +662,11 @@ public final class UiFrameworkTest {
         Files.writeString(application.resolve("missing.dealui"), "import * as app from \"./missing\";\nimport * as ui from \"./pack.dealui-pack\";\n// @ui-root\nexport view Missing(state: app.State): View { ui.Text(value: \"missing\") }\n");
         try { compiler.compile(application.resolve("missing.dealui"), outputs.resolve("missing-output")); throw new AssertionError("Expected missing dependency failure"); }
         catch (java.io.IOException failure) { check(failure.getMessage().contains("Missing relative DEAL dependency './absent'") && failure.getMessage().contains("missing.deal"), "missing dependencies report importer and specifier"); }
-        expectInvalidImport(compiler, application, outputs, "std/../console", "Unsupported DEAL standard library dependency 'std/../console'");
-        expectInvalidImport(compiler, application, outputs, "std/coroutine", "Unsupported DEAL standard library dependency 'std/coroutine'");
-        expectInvalidImport(compiler, application, outputs, "std/string/", "Unsupported DEAL standard library dependency 'std/string/'");
+        expectInvalidImport(compiler, application, outputs, "std/../console", "Unsupported bare DEAL dependency 'std/../console'");
+        expectInvalidImport(compiler, application, outputs, "std/coroutine", "Unsupported bare DEAL dependency 'std/coroutine'");
+        expectInvalidImport(compiler, application, outputs, "std/string/", "Unsupported bare DEAL dependency 'std/string/'");
         expectInvalidImport(compiler, application, outputs, "host/mail", "Unsupported bare DEAL dependency 'host/mail'");
-        Path incompleteFs = fixture.resolve("incomplete-fs");
-        Files.createDirectories(incompleteFs.resolve("build/deal"));
-        Files.createDirectories(incompleteFs.resolve("std"));
-        Files.copy(fsRoot().resolve("build/deal/Main.class"), incompleteFs.resolve("build/deal/Main.class"));
-        expectInvalidImport(new UiCompiler(incompleteFs, framework), application, outputs, "std/string", "Missing DEAL standard library dependency 'std/string'");
+        expectInvalidImport(compiler, application, outputs, "std/string", "Unsupported bare DEAL dependency 'std/string'");
     }
 
     private static void expectInvalidImport(UiCompiler compiler, Path application, Path outputs, String specifier, String expected) throws Exception {
@@ -681,7 +676,7 @@ public final class UiFrameworkTest {
         Path view = application.resolve(name + ".dealui");
         Files.writeString(view, "import * as app from \"./" + name + "\";\nimport * as ui from \"./pack.dealui-pack\";\n// @ui-root\nexport view Invalid(state: app.State): View { ui.Text(value: \"invalid\") }\n");
         try { compiler.compile(view, outputs.resolve(name)); throw new AssertionError("Expected invalid import failure"); }
-        catch (java.io.IOException failure) { check(failure.getMessage().contains(expected) && failure.getMessage().contains(name + ".deal"), "invalid standard and bare imports report importer and specifier"); }
+        catch (java.io.IOException failure) { check(failure.getMessage().contains(expected) && failure.getMessage().contains(name + ".deal"), "unsupported bare imports report importer and specifier"); }
     }
 
     private static void expectDependencyEscape(UiCompiler compiler, Path view, Path output, String detail) throws Exception {

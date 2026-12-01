@@ -27,6 +27,9 @@ public final class UiBorrowedValuesTest {
     public static void main(String[] args) throws Exception {
         for (String body : List.of(
                 "state.ns.push(9);", "state.ns.pop();", "state.ns.splice(0, 1);",
+                "for (let i: number = 0; i < state.ns.length; i++) state.ns[i] = 9;",
+                "for (let i: number = 0; i < 1; state.ns[0]++) { i++; }",
+                "let xs: number[]; xs = state.ns; for (let i = 0; i < 1; i++) xs[i] = 9;",
                 "let xs = state.flag ? state.ns : state.ns; xs[0] = 9;",
                 "let n = state.flag ? (state.ns[0] = 9) : 0;",
                 "let xs = state.flag ? state.xs : []; xs[0].n = 99;",
@@ -44,6 +47,8 @@ public final class UiBorrowedValuesTest {
                 "let keys = Object.keys(state.table); keys[0] = \"local\";",
                 "let json = JSON.stringify(state.table);", "let text = String(state.ns.length);",
                 "let xs = state.ns.slice(); xs[0] = 9;",
+                "let xs: number[]; xs = []; for (let i = 0; i < 3; i++) xs.push(i);",
+                "const ready = typeof state.raw === \"number\"; if (ready) { let n: number = state.raw; }",
                 "let xs: Item[] = []; xs.push({n: 1}); xs.pop(); xs.splice(0, 1);",
                 "let n = state.ns.find((x: number): boolean => true);",
                 "let found = state.xs.some((x: Item): boolean => x.n === 1);")) accept(body);

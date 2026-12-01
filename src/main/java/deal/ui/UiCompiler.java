@@ -8,7 +8,6 @@ import deal.diagnostics.CompilerDiagnostic;
 import deal.lexer.LexResult;
 import deal.lexer.Lexer;
 import deal.lexer.Token;
-import deal.module.StdlibModuleResolver;
 import deal.parser.ParseResult;
 import deal.parser.Parser;
 
@@ -141,8 +140,7 @@ public final class UiCompiler {
         Path canonicalApplication = application.toRealPath();
         List<ApprovedRoot> roots = List.of(
             new ApprovedRoot(canonicalApplication.getParent().toRealPath(), "application"),
-            new ApprovedRoot(frameworkRoot.toRealPath(), "framework"),
-            new ApprovedRoot(fsRoot.resolve("std").toRealPath(), "stdlib")
+            new ApprovedRoot(frameworkRoot.toRealPath(), "framework")
         );
         Map<Path, Path> staged = new LinkedHashMap<>();
         staged.put(canonicalApplication, stageTarget(canonicalApplication, project, roots));
@@ -162,9 +160,6 @@ public final class UiCompiler {
                 canonical = resolveDealDependency(source, specifier, roots);
             } else if (specifier.equals("ui/values")) {
                 canonical = frameworkRoot.resolve("ui/values.deal").toRealPath();
-            } else if (specifier.startsWith("std/")) {
-                validateStandardDependency(source, specifier, roots);
-                continue;
             } else if (specifier.equals("host/storage")) {
                 continue;
             } else if (Path.of(specifier).isAbsolute()) {
@@ -224,19 +219,6 @@ public final class UiCompiler {
         Path canonical = dependency.toRealPath();
         if (approvedRoot(canonical, roots) == null) throw escapedDependency(source, specifier, roots);
         return canonical;
-    }
-
-    private void validateStandardDependency(Path source, String specifier, List<ApprovedRoot> roots) throws IOException {
-        if (!StdlibModuleResolver.isSpecStdlibModule(specifier)) throw new IOException("Unsupported DEAL standard library dependency '" + specifier + "' imported by " + logicalSource(source, roots));
-        ApprovedRoot stdlib = roots.stream().filter(root -> root.prefix().equals("stdlib")).findFirst().orElseThrow();
-        Path dependency;
-        try { dependency = fsRoot.resolve(specifier + ".d.deal").normalize(); }
-        catch (java.nio.file.InvalidPathException failure) { throw new IOException("Malformed DEAL standard library dependency '" + specifier + "' imported by " + logicalSource(source, roots), failure); }
-        if (!dependency.startsWith(stdlib.path())) throw escapedDependency(source, specifier, roots);
-        if (!Files.isRegularFile(dependency)) throw new IOException("Missing DEAL standard library dependency '" + specifier + "' imported by " + logicalSource(source, roots));
-        Path canonical = dependency.toRealPath();
-        ApprovedRoot root = approvedRoot(canonical, roots);
-        if (root == null || !root.prefix().equals("stdlib")) throw escapedDependency(source, specifier, roots);
     }
 
     private Path stageTarget(Path source, Path project, List<ApprovedRoot> roots) throws IOException {
