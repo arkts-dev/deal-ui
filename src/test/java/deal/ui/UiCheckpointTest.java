@@ -27,7 +27,14 @@ public final class UiCheckpointTest {
         Path host=Path.of(args[0]).toAbsolutePath();
         Process child=new ProcessBuilder("node",root.resolve("src/test/js/checkpoint.test.js").toString(),output.toString(),host.toString()).inheritIO().start();
         if(child.waitFor()!=0)throw new AssertionError("Checkpoint test failed");
-        child=new ProcessBuilder("node",root.resolve("src/test/js/session.test.js").toString(),output.toString(),host.toString()).inheritIO().start();
+        // A host may require its own admission/bootstrap dependencies. Give that bootstrap the
+        // exact pack compiled above, rather than asking it to admit this fixture as another pack.
+        var command=new java.util.ArrayList<String>();command.add("node");
+        if(args.length>1){command.add("--require");command.add(Path.of(args[1]).toAbsolutePath().toString());}
+        command.add(root.resolve("src/test/js/session.test.js").toString());command.add(output.toString());command.add(host.toString());
+        var session=new ProcessBuilder(command).inheritIO();
+        session.environment().put("DEAL_UI_TEST_PACK",packFile.toAbsolutePath().toString());
+        child=session.start();
         if(child.waitFor()!=0)throw new AssertionError("Session lifecycle test failed");
     }
 }
