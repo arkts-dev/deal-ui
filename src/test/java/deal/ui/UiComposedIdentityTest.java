@@ -16,7 +16,7 @@ public final class UiComposedIdentityTest {
             Files.writeString(project.resolve("app.deal"), logic + generated.augmentation());
             Files.writeString(project.resolve("entry.deal"), generated.source());
             Files.writeString(project.resolve("deal.json"), "{\"languageVersion\":\"1.6\",\"moduleRoots\":[\".\"]}");
-            if (UiCheckpointCompiler.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0)
+            if (UiTestProject.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0)
                 throw new AssertionError(Files.readString(project.resolve("diagnostics.json")));
             Process node = new ProcessBuilder("node", "-e", "const e=require(process.argv[1]),a=require('node:assert/strict'),s=e.bridgeInitialState.$f(),t=e.initial.$f(s,e.initialStore.$f()).tree;a.equal(t.children.length,2);a.notDeepEqual([t.children[0].structural,t.children[0].keyString],[t.children[1].structural,t.children[1].keyString]);s.rows.reverse();const n=e.initial.$f(s,e.initialStore.$f()).tree;a.deepEqual(n.children.map(x=>[x.structural,x.keyString]),t.children.map(x=>[x.structural,x.keyString]).reverse());", project.resolve("out/entry.js").toString()).inheritIO().start();
             if (node.waitFor() != 0) throw new AssertionError("Composed/nested iteration identity failed");

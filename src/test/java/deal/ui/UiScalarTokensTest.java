@@ -14,7 +14,7 @@ public final class UiScalarTokensTest {
         Files.writeString(root.resolve("app.deal"), logic + result.augmentation());
         Files.writeString(root.resolve("entry.deal"), result.source());
         Files.writeString(root.resolve("deal.json"), "{\"languageVersion\":\"1.6\",\"moduleRoots\":[\".\"]}");
-        if (UiCheckpointCompiler.compile(root.resolve("entry.deal"), root.resolve("out"), root.resolve("diagnostics.json")) != 0) throw new AssertionError(Files.readString(root.resolve("diagnostics.json")));
+        if (UiTestProject.compile(root.resolve("entry.deal"), root.resolve("out"), root.resolve("diagnostics.json")) != 0) throw new AssertionError(Files.readString(root.resolve("diagnostics.json")));
         var node = new ProcessBuilder("node", "-e", "const e=require(process.argv[1]),a=require('node:assert/strict'),p=e.view_Root.$f('r',e.bridgeInitialState.$f()).props;a.equal(p[0].numberValue,7);a.equal(p[1].stringValue,'hello');a.deepEqual(JSON.parse(p[2].stringValue),[7,8]);", root.resolve("out/entry.js").toString()).inheritIO().start();
         if (node.waitFor() != 0) throw new AssertionError("Token values lost");
         System.out.println("UiScalarTokensTest: actual scalar token and token-reference rendering");

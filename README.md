@@ -18,7 +18,9 @@ runtime-js/session.js coordinates mounted-root drain/effects using compiler-issu
 ./bin/deal-ui build examples/museum/gallery.dealui --renderer portable
 ```
 
-DEAL logic is checked as a supplied-source closure by the core compiler. Handler immutability uses core memory-effect summaries (unknowns reject); view operators, member types, nominal provider identities and branch refinements use checked core fragments. UI retains declarative grammar, packs, action construction and boundary policy. The UI lexer projects core tokens and decoded literals rather than scanning a second DEAL dialect.
+DEAL logic is checked as a supplied-source closure by the core compiler. Handler immutability uses core memory-effect summaries (unknowns reject); view operators, member types, nominal provider identities and branch refinements use checked core fragments. UI retains declarative grammar, packs, action construction and boundary policy. The UI lexer projects core tokens and decoded literals rather than scanning a second DEAL dialect. Generation consumes recorded expression/refinement facts; editing uses parser-issued `.dealui` envelopes.
+
+Generated source imports ordinary `./ui/{core,store,actions,effects,reconcile,session}` modules rather than embedding renamed framework declarations. `UiCompiler` stages these modules and the application closure using core module resolution and binding-based import printing, retaining approved-root and symlink checks. In-process `UiSourceGenerator` callers own staging: provide those framework files beside the generated entry under `ui/`, the augmented application module at its emitted import path, and the normal `ui/values` and `host/storage` project configuration when used.
 
 The CLI and build scripts default to the sibling `../deal` compiler checkout, independent of the calling directory. Set DEAL_FS_ROOT to another matched compiler checkout. Outputs/evidence stay under build/ or private command directories. Examples cover gallery composition, payloads, keyed lists, forms, navigation, async policies, optimism, virtualization and overlays using local state.
 

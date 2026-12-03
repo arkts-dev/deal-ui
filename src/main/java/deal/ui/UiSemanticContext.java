@@ -18,13 +18,9 @@ final class UiSemanticContext {
     private final Map<String,String> names = new LinkedHashMap<>();
     private final Map<deal.identity.CanonicalClassIdentity,String> displayNames = new HashMap<>();
     private final Map<String,Type> types = new HashMap<>();
-    private final Map<String,UiModel.DealClass> classes;
-    private final Map<String,UiModel.PackClass> packs;
     UiSemanticContext(SourceSnapshot base, Path file, Map<String,String> aliases,
-            Map<String,UiModel.PackClass> packs, UiModel.DealModule deal) {
+            Map<String,UiModel.PackClass> packs) {
         module = file.toAbsolutePath().normalize().toString();
-        this.packs = packs;
-        classes = new LinkedHashMap<>(deal.classes()); classes.putAll(deal.importedClasses());
         aliases.forEach((key,value) -> names.put(key,value));
         var app = base.modules().get(module);
         String ownAlias=UiNominals.alias(file.toAbsolutePath().normalize().toString());
@@ -46,18 +42,12 @@ final class UiSemanticContext {
         int index=0;
         for (String name : packs.keySet()) names.put(name,prefix+"Pack"+(index++));
         StringBuilder imports = new StringBuilder();
-        for (String provider : base.modules().keySet()) if (provider.endsWith(".d.deal")) {
-            String specifier=provider.substring(0,provider.length()-7);
+        for (String provider : base.modules().keySet()) if (!provider.equals(module)) {
+            String specifier=provider.endsWith(".d.deal")?provider.substring(0,provider.length()-7):provider.substring(0,provider.length()-5);
             if(specifier.startsWith("."))specifier=file.toAbsolutePath().normalize().getParent().resolve(specifier).normalize().toString();
             String alias=UiNominals.alias(specifier.startsWith("/") ? specifier+".deal" : specifier);
             imports.append("\nimport * as ").append(alias).append(" from ").append(quote(specifier)).append(";\n");
-            if(!specifier.equals(provider.substring(0,provider.length()-7))) {
-                texts.put(specifier+".d.deal",texts.remove(provider));
-                // The original relative declaration key remains available to
-                // imports in other supplied modules as well.
-                texts.put(provider,base.modules().get(provider).source());
-            }
-            String originalSpecifier=provider.substring(0,provider.length()-7);
+            String originalSpecifier=specifier;
             String originalAlias=UiNominals.alias(originalSpecifier.startsWith("/") ? originalSpecifier+".deal" : originalSpecifier,file);
             String declaredAlias=alias;
             base.modules().get(provider).checks().symbolTable().symbols().forEach((name,symbol)-> {
@@ -108,6 +98,37 @@ final class UiSemanticContext {
             return checked.snapshot().modules().get(module).checks().selections().annotations().get(node);
         });
     }
+    UiModel.DealClass declaration(UiModel.TypeRef ref) {
+        Type type=core(ref);
+        if(!(type instanceof Type.Class cls))return null;
+        for(var unit:source.modules().values())for(var symbol:unit.checks().symbolTable().symbols().values())
+            if(symbol instanceof Symbol.ClassSymbol selected && selected.identity().equals(cls.identity())) {
+                var fields=new LinkedHashMap<String,UiModel.Field>();
+                for(var field:selected.fields()) {
+                    Type checked=unit.checks().selections().annotations().get(field.type());
+                    if(checked==null)throw new IllegalStateException("Missing checked field annotation");
+                    fields.put(field.name(),new UiModel.Field(field.name(),project(checked),null,
+                        new UiModel.Span(Path.of(field.span().file()),field.span().startLine(),field.span().startColumn()),field.optional()));
+                }
+                return new UiModel.DealClass(cls.name(),fields,true);
+            }
+        throw new IllegalStateException("Missing checked defining provider");
+    }
+    private Map<String,UiModel.TypeRef> canonicalScope(Map<String,UiModel.TypeRef> scope) {
+        var result=new LinkedHashMap<String,UiModel.TypeRef>();
+        scope.forEach((name,ref)->result.put(name,project(core(ref))));
+        return Map.copyOf(result);
+    }
+    UiModel.TypeRef recordedType(UiModel.Expr expression,Map<String,UiModel.TypeRef> scope,Map<String,UiModel.Token> tokens) {
+        var result=expressionTypes.get(new ExpressionKey(expression,canonicalScope(scope),Map.copyOf(tokens)));
+        if(result==null)throw new IllegalStateException("Expression was not checked before generation: "+expression);
+        return result;
+    }
+    Map<String,UiModel.TypeRef> recordedBranch(UiModel.Expr expression,boolean matching,Map<String,UiModel.TypeRef> scope,Map<String,UiModel.Token> tokens) {
+        var result=refinements.get(new BranchKey(new ExpressionKey(expression,canonicalScope(scope),Map.copyOf(tokens)),matching));
+        if(result==null)throw new IllegalStateException("Branch was not checked before generation");
+        return result;
+    }
     UiModel.TypeRef project(Type type) {
         if(type instanceof Type.Array array)return project(array.element()).arrayOf(array.readonly());
         if(type instanceof Type.Nullable nullable)return project(nullable.inner()).withOptional(nullable.admitsNull()).withUndefined(nullable.admitsUndefined());
@@ -121,7 +142,7 @@ final class UiSemanticContext {
         return UiTypes.project(UiTypes.parse(deal.semantic.CanonicalTypeText.render(type)));
     }
     UiModel.TypeRef type(UiModel.Expr expression,Map<String,UiModel.TypeRef> scope,Map<String,UiModel.Token> tokens) {
-        var key=new ExpressionKey(expression,Map.copyOf(scope),Map.copyOf(tokens));
+        var key=new ExpressionKey(expression,canonicalScope(scope),Map.copyOf(tokens));
         return expressionTypes.computeIfAbsent(key,unused -> checkExpression(expression,scope,tokens));
     }
     private UiModel.TypeRef checkExpression(UiModel.Expr expression,Map<String,UiModel.TypeRef> scope,Map<String,UiModel.Token> tokens) {
@@ -180,19 +201,17 @@ final class UiSemanticContext {
         }
     }
     Map<String,UiModel.TypeRef> branch(UiModel.Expr condition,boolean matching,Map<String,UiModel.TypeRef> scope,Map<String,UiModel.Token> tokens) {
-        var key=new BranchKey(new ExpressionKey(condition,Map.copyOf(scope),Map.copyOf(tokens)),matching);
+        var key=new BranchKey(new ExpressionKey(condition,canonicalScope(scope),Map.copyOf(tokens)),matching);
         return refinements.computeIfAbsent(key,unused -> checkBranch(condition,matching,scope,tokens));
     }
     private Map<String,UiModel.TypeRef> checkBranch(UiModel.Expr condition,boolean matching,Map<String,UiModel.TypeRef> scope,Map<String,UiModel.Token> tokens) {
         var paths=new LinkedHashMap<String,UiModel.TypeRef>(scope);
         scope.forEach((name,type)->{
             if(name.contains(".")||type.array()||type.nullish())return;
-            String resolved=type.name(); var seen=new HashSet<String>();
-            while(names.containsKey(resolved)&&seen.add(resolved))resolved=names.get(resolved);
-            var cls=classes.get(resolved);
-            if(cls!=null)cls.fields().forEach((field,value)->paths.putIfAbsent(name+"."+field,value.type()));
-            var pack=packs.get(type.name());
-            if(pack!=null)pack.fields().forEach(field->paths.putIfAbsent(name+"."+field.name(),field.type()));
+            if(core(type) instanceof Type.Class) {
+                var cls=declaration(type);
+                cls.fields().forEach((field,value)->paths.putIfAbsent(name+"."+field,value.type()));
+            }
         });
         var variables=new LinkedHashMap<String,Type>(); scope.forEach((name,type)->{if(!name.contains("."))variables.put(name,core(type));});
         var keys=new ArrayList<>(paths.keySet());

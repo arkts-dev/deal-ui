@@ -20,7 +20,7 @@ public final class UiActionSamplesTest {
         Files.writeString(project.resolve("app.deal"), UiSourceGenerator.compilerSource(logic));
         Files.writeString(project.resolve("entry.deal"), result.source());
         Files.writeString(project.resolve("deal.json"), "{\"languageVersion\":\"1.6\",\"moduleRoots\":[\".\"]}");
-        if (UiCheckpointCompiler.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0)
+        if (UiTestProject.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0)
             throw new AssertionError(Files.readString(project.resolve("diagnostics.json")));
         Process node = new ProcessBuilder("node", "-e", "const e=require(process.argv[1]),a=e.checkAction_0.$f();require('node:assert/strict').equal(require(process.argv[1].replace('entry.js','deal/runtime.js')).has(a.nominal0,'n'),false);e.nextState.$f(e.bridgeInitialState.$f(),a);",
                 project.resolve("out/entry.js").toString()).inheritIO().start();

@@ -15,7 +15,7 @@ public final class UiArrayLengthTest {
         Files.writeString(project.resolve("app.deal"), logic);
         Files.writeString(project.resolve("entry.deal"), generated.source());
         Files.writeString(project.resolve("deal.json"), "{\"languageVersion\":\"1.6\",\"moduleRoots\":[\".\"]}");
-        if (UiCheckpointCompiler.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0) throw new AssertionError(Files.readString(project.resolve("diagnostics.json")));
+        if (UiTestProject.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0) throw new AssertionError(Files.readString(project.resolve("diagnostics.json")));
         var node = new ProcessBuilder("node", "-e", "const e=require(process.argv[1]),a=require('node:assert/strict');a.equal(e.view_Root.$f('r',e.bridgeInitialState.$f()).props[0].numberValue,2);", project.resolve("out/entry.js").toString()).inheritIO().start();
         if (node.waitFor() != 0) throw new AssertionError("Array length execution failed");
         for (String expression : new String[]{"state.items.length.length", "state.items.nope"}) {

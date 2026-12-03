@@ -26,7 +26,7 @@ public final class UiImportedTypesTest {
         Files.writeString(root.resolve("app.deal"), logic + result.augmentation());
         Files.writeString(root.resolve("entry.deal"), result.source());
         Files.writeString(root.resolve("deal.json"), "{\"languageVersion\":\"1.6\",\"moduleRoots\":[\".\"]}");
-        if (UiCheckpointCompiler.compile(root.resolve("entry.deal"), root.resolve("out"), root.resolve("diagnostics.json")) != 0)
+        if (UiTestProject.compile(root.resolve("entry.deal"), root.resolve("out"), root.resolve("diagnostics.json")) != 0)
             throw new AssertionError(Files.readString(root.resolve("diagnostics.json")));
         System.out.println("UiImportedTypesTest: import aliases preserve declaration identity and field inventory");
     }

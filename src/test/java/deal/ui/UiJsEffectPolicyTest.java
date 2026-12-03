@@ -17,7 +17,7 @@ public final class UiJsEffectPolicyTest {
         Files.writeString(project.resolve("app.deal"), UiSourceGenerator.compilerSource(logic));
         Files.writeString(project.resolve("entry.deal"), result.source());
         Files.writeString(project.resolve("deal.json"), "{\"languageVersion\":\"1.6\",\"moduleRoots\":[\".\"]}");
-        if (UiCheckpointCompiler.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0) throw new AssertionError(Files.readString(project.resolve("diagnostics.json")));
+        if (UiTestProject.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0) throw new AssertionError(Files.readString(project.resolve("diagnostics.json")));
         var node = new ProcessBuilder("node", "src/test/js/effect-policy.test.js", project.resolve("out/entry.js").toString()).inheritIO().start();
         if (node.waitFor() != 0) throw new AssertionError("JS policy execution failed");
     }

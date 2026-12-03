@@ -25,7 +25,7 @@ public final class UiSourceGenerator {
         var views = UiParser.parseViews(viewPath, viewSource);
         var checker = new UiChecker();
         if (java.nio.file.Files.isRegularFile(frameworkRoot.resolve("ui/values.deal"))) checker.frameworkSources(frameworkRoot);
-        checker.externalDeclarations(packs, declarations);
+        checker.externalDeclarations(declarations);
         UiModel.CheckedProgram checked;
         try { checked = checker.check(viewPath, views, dealPath, checker.parseDeal(dealPath, dealSource), packs); }
         catch (UiDiagnostic failure) {

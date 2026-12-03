@@ -23,7 +23,7 @@ public final class UiCheckpointTest {
         Files.writeString(stage.resolve("work.d.deal"),"export function run(value:number):Promise<number>;");
         Files.writeString(stage.resolve("deal.json"),"{\"languageVersion\":\"1.6\",\"moduleRoots\":[\"src\"],\"externals\":{\"host/work\":{\"declaration\":\"work.d.deal\"}}}");
         Path output=stage.resolve("out");
-        if(UiCheckpointCompiler.compile(src.resolve("experience_entry.deal"),output,stage.resolve("diagnostics.json"))!=0)throw new AssertionError("Checkpoint compilation failed");
+        if(UiTestProject.compile(src.resolve("experience_entry.deal"),output,stage.resolve("diagnostics.json"))!=0)throw new AssertionError("Checkpoint compilation failed");
         Path host=Path.of(args[0]).toAbsolutePath();
         Process child=new ProcessBuilder("node",root.resolve("src/test/js/checkpoint.test.js").toString(),output.toString(),host.toString()).inheritIO().start();
         if(child.waitFor()!=0)throw new AssertionError("Checkpoint test failed");

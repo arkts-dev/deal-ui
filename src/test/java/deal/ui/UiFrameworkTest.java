@@ -27,7 +27,7 @@ public final class UiFrameworkTest {
         String generated = Files.readString(result.outputDirectory().resolve("deal/ui_application.deal"));
         check(generated.contains("function view_Gallery"), ".dealui lowers to DEAL view functions");
         check(generated.contains("function nextState"), "closed transitions are generated in DEAL");
-        check(generated.contains("function plan"), "DEAL reconciliation is compiled into the application");
+        check(generated.contains("reconcile.plan(") && Files.readString(result.outputDirectory().resolve("deal/framework/ui/reconcile.deal")).contains("function plan"), "DEAL reconciliation links through its ordinary provider module");
         check(!Files.readString(root.resolve("src/main/java/deal/ui/UiProgramRuntime.java")).contains("java.lang.reflect"), "runtime has no reflection");
 
         ClassLoader previous = Thread.currentThread().getContextClassLoader();
@@ -256,7 +256,7 @@ public final class UiFrameworkTest {
             UiCompiler.Result result = compiler.compile(root.resolve("examples").resolve(name).resolve(name + ".dealui"), outputs.resolve(name));
             compiler.build(result, runtimeClasses());
             String generated = Files.readString(result.outputDirectory().resolve("deal/ui_application.deal"));
-            check(generated.contains("function completionActive") && !generated.contains("class NavigationDecision") && !generated.contains("class RequestPolicy") && !generated.contains("class WindowPolicy") && !generated.contains("class OptimisticPolicy") && !generated.contains("class OverlayPolicy"), name + " compiles with only genuinely shared interaction policy");
+            check(generated.contains("effects.start(") && !generated.contains("function completionActive") && !generated.contains("class NavigationDecision") && !generated.contains("class RequestPolicy") && !generated.contains("class WindowPolicy") && !generated.contains("class OptimisticPolicy") && !generated.contains("class OverlayPolicy"), name + " links shared effect policy without flattening unused interaction declarations");
             exerciseSemanticExample(result, name);
         }
     }
@@ -447,7 +447,7 @@ public final class UiFrameworkTest {
         compiler.build(result, runtimeClasses());
         String generated = Files.readString(result.outputDirectory().resolve("deal/ui_application.deal"));
         check(generated.contains("payload: string") && generated.contains("payload: number") && generated.contains("payload: number") && generated.contains("payload: boolean") && generated.contains("function action_4(bindings: Record<string, unknown>): UiAction"), "generated action factories preserve event payload contracts");
-        check(generated.contains("function effectCommand") && generated.contains("app.completePolicy") && generated.contains("class EffectCommand"), "synchronous DEAL effect policy produces a typed command plan");
+        check(generated.contains("function effectCommand") && generated.contains("app.completePolicy") && Files.readString(result.outputDirectory().resolve("deal/framework/ui/effects.deal")).contains("class EffectCommand"), "synchronous DEAL effect policy produces a typed command plan");
         String bridgeSource = Files.readString(result.generatedDirectory().resolve(result.bridgeClass() + ".java"));
         check(bridgeSource.contains("command(call(\"effectCommand\"") && bridgeSource.contains("effectFailure"), "generated bridge exposes typed scheduling and failure completion");
         try (URLClassLoader loader = new ChildFirstLoader(new java.net.URL[]{result.outputDirectory().resolve("classes").toUri().toURL()}, UiFrameworkTest.class.getClassLoader())) {
@@ -622,10 +622,12 @@ public final class UiFrameworkTest {
         copyTree(root.resolve("ui"), framework.resolve("ui"));
         Files.createDirectories(framework.resolve("ui/nested"));
         Files.createDirectories(application.resolve("feature"));
+        Files.createDirectories(application.resolve("indexed"));
+        Files.writeString(application.resolve("indexed/index.deal"),"export function value(): number { return 7; }\n");
         Files.writeString(framework.resolve("ui/shared.deal"), "export class Shared { value: number ; }\n");
         Files.writeString(framework.resolve("ui/nested/policy.deal"), "import * as common from  \"../shared\" ;\nexport function value(): number { let item: common.Shared = {value: 1}; return item.value; }\n");
         Files.writeString(application.resolve("feature/helper.deal"), "import * as sharedAlias from \"../../framework/ui/shared\";\nimport * as policyAlias from \"../../framework/ui/nested/policy.deal\";\nexport function helper(): number { return policyAlias.value() + 1; }\n");
-        String logic = "import * as helperAlias from \"./feature/helper\" ;\nimport * as duplicateAlias from \"../framework/ui/./shared\";\n// from \"../framework/ui/shared\"\nexport class State { value: number ; shared: duplicateAlias.Shared; }\nexport function untouched(): string { return \"from \\\"../framework/ui/shared\\\"\".trim(); }\nexport function initialState(): State { return {value: 0, shared: {value: 3}}; }\nexport function main(): void { return; }\n";
+        String logic = "import * as directory from \"./indexed\";\nimport * as helperAlias from \"./feature/helper\" ;\nimport * as duplicateAlias from \"../framework/ui/./shared\";\n// from \"../framework/ui/shared\"\nexport class State { value: number ; shared: duplicateAlias.Shared; }\nexport function untouched(): string { return \"from \\\"../framework/ui/shared\\\"\".trim(); }\nexport function initialState(): State { return {value: directory.value(), shared: {value: 3}}; }\nexport function main(): void { return; }\n";
         Files.writeString(application.resolve("app.deal"), logic);
         Files.writeString(application.resolve("pack.dealui-pack"), "export class TextProps { value: string = \"\"; }\nexport component Text(props: TextProps): View { capability \"renderer.swing.text\"; }\n");
         Files.writeString(application.resolve("app.dealui"), "import * as app from \"./app\";\nimport * as ui from \"./pack.dealui-pack\";\n// @ui-root\nexport view App(state: app.State): View { ui.Text(value: \"ok\") }\n");
@@ -638,7 +640,10 @@ public final class UiFrameworkTest {
         check(stagedApp.contains("\"from \\\"../framework/ui/shared\\\"\".trim()") && stagedApp.contains("// from \"../framework/ui/shared\""), "unrelated strings and comments are preserved");
         check(stagedHelper.contains("from \"../../framework/ui/nested/policy\"") && Files.isRegularFile(staged.resolve("framework/ui/nested/policy.deal")), "transitive dependencies preserve approved-root layout");
         check(Files.readString(staged.resolve("framework/ui/nested/policy.deal")).contains("from  \"../shared\""), "transitive import token formatting is preserved");
-        check(Files.readString(staged.resolve("ui_application.deal")).contains("from \"./application/app\""), "generated application import uses the logical application prefix");
+        String entry=Files.readString(staged.resolve("ui_application.deal"));
+        check(entry.contains("from \"./application/app\""), "generated application import uses the logical application prefix");
+        check(entry.contains("from \"./framework/ui/core\"")&& !entry.contains("export class ViewNode"),"framework remains ordinary linked modules");
+        check(stagedApp.contains("from \"./indexed/index\"")&&Files.isRegularFile(staged.resolve("application/indexed/index.deal")),"core directory import resolution stages selected provider");
         try (var files = Files.walk(staged)) { check(files.filter(path -> path.getFileName().toString().equals("shared.deal")).count() == 1, "canonical dependency paths are deduplicated"); }
         try (var files = Files.walk(staged)) { check(files.map(staged::relativize).noneMatch(path -> path.toString().contains(root.toString()) || path.toString().contains(fsRoot().toString())), "staged paths contain no absolute host path segments"); }
         UiCompiler.Result repeated = compiler.compile(application.resolve("app.dealui"), outputs.resolve("dependencies-output-repeat"));

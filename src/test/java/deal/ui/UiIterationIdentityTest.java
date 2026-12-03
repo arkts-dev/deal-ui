@@ -18,7 +18,7 @@ public final class UiIterationIdentityTest {
         Files.writeString(project.resolve("app.deal"), logic + generated.augmentation());
         Files.writeString(project.resolve("entry.deal"), generated.source());
         Files.writeString(project.resolve("deal.json"), "{\"languageVersion\":\"1.6\",\"moduleRoots\":[\".\"]}");
-        if (UiCheckpointCompiler.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0)
+        if (UiTestProject.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0)
             throw new AssertionError(Files.readString(project.resolve("diagnostics.json")));
         Process node = new ProcessBuilder("node", "-e", "const e=require(process.argv[1]),a=require('node:assert/strict'),t=e.view_Root.$f('root',e.bridgeInitialState.$f());a.deepEqual(t.children.map(n=>n.props[0].numberValue),[1,2]);a.deepEqual(t.children.map(n=>n.keyNumber),[1,2]);",
                 project.resolve("out/entry.js").toString()).inheritIO().start();

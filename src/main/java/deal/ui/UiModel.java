@@ -96,8 +96,9 @@ public final class UiModel {
     public record View(boolean exported, boolean root, String name, List<Parameter> parameters, List<Node> nodes, Span span) {
         public View { parameters = List.copyOf(parameters); nodes = List.copyOf(nodes); }
     }
-    public record ViewModule(List<Import> imports, List<View> views, String source) {
-        public ViewModule { imports = List.copyOf(imports); views = List.copyOf(views); }
+    public record SyntaxEnvelope(Span body, Span arguments) {}
+    public record ViewModule(List<Import> imports, List<View> views, String source, Map<Span,SyntaxEnvelope> geometry) {
+        public ViewModule { imports = List.copyOf(imports); views = List.copyOf(views); geometry = immutable(geometry); }
     }
 
     public record Field(String name, TypeRef type, Expr defaultValue, Span span, boolean optional) {
@@ -130,9 +131,9 @@ public final class UiModel {
         public DealFunction { parameters = List.copyOf(parameters); }
     }
     public record DealModule(Map<String, DealClass> classes, Map<String, DealFunction> functions, List<Handler> handlers, Path source,
-                             Map<String, String> imports, Map<String, DealClass> importedClasses) {
-        public DealModule { classes = immutable(classes); functions = immutable(functions); handlers = List.copyOf(handlers); imports = immutable(imports); importedClasses = immutable(importedClasses); }
-        public DealModule(Map<String, DealClass> classes, Map<String, DealFunction> functions, List<Handler> handlers, Path source) { this(classes, functions, handlers, source, Map.of(), Map.of()); }
+                             Map<String, String> imports) {
+        public DealModule { classes = immutable(classes); functions = immutable(functions); handlers = List.copyOf(handlers); imports = immutable(imports); }
+        public DealModule(Map<String, DealClass> classes, Map<String, DealFunction> functions, List<Handler> handlers, Path source) { this(classes, functions, handlers, source, Map.of()); }
     }
 
     public record ActionBinding(String typeName, Map<String, Expr> fields, Span span) { public ActionBinding { fields = immutable(fields); } }

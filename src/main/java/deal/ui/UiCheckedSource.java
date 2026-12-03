@@ -21,13 +21,14 @@ final class UiCheckedSource {
         }
         @Override public Symbol.ClassSymbol resolveClassSymbol(String name, String path, String from) { return null; }
     };
-    static SourceSnapshot check(Path file, String source, Map<String,String> declarations, Map<String,String> observed) {
+    interface ImportPolicy { void check(Path importer,ImportDeclaration declaration,Path resolved); }
+    static SourceSnapshot check(Path file, String source, Map<String,String> declarations, Map<String,String> observed, ImportPolicy policy) {
         var sources = new LinkedHashMap<String,String>();
         declarations.forEach((name,text) -> {
             String key=name.startsWith(".")?file.toAbsolutePath().normalize().getParent().resolve(name).normalize().toString():name;
             sources.put(key.endsWith(".deal") ? key : key + ".d.deal", DealUiDealSource.parserSource(text));
         });
-        collect(file.toAbsolutePath().normalize(), source, sources, observed);
+        collect(file.toAbsolutePath().normalize(), source, sources, observed, UiSourceFiles.resolver(file,null),policy);
         SourceSnapshot snapshot = SourceAnalysis.check(sources, CLOSED);
         if(snapshot.diagnostics().stream().anyMatch(d -> d.code().equals("E3005"))) {
             var diagnostic=snapshot.diagnostics().stream().filter(d -> d.code().equals("E3005")).findFirst().orElseThrow();
@@ -37,17 +38,21 @@ final class UiCheckedSource {
             throw UiDiagnostic.compilerBatch(snapshot.diagnostics(), file, source).withSources(observed);
         return snapshot;
     }
-    private static void collect(Path file, String text, Map<String,String> sources, Map<String,String> observed) {
-        if (sources.putIfAbsent(file.toString(), DealUiDealSource.parserSource(text)) != null) return;
-        observed.put(file.toString(), text);
-        // Parsing here discovers bytes to supply, never types or dependency order.
-        var parsed = new Parser(new Lexer(DealUiDealSource.parserSource(text), file.toString()).tokenize().tokens(), file.toString()).parse();
-        for (var statement : parsed.program().statements()) if (statement instanceof ImportDeclaration imported && imported.modulePath().startsWith(".")) {
-            Path target = file.getParent().resolve(imported.modulePath()).normalize();
-            if (!Files.isRegularFile(target)) target = Path.of(target + ".deal");
-            if (!Files.isRegularFile(target)) continue;
-            try { collect(target, Files.readString(target), sources, observed); }
-            catch (IOException failure) { throw new IllegalArgumentException("Cannot read DEAL dependency", failure); }
+    private static void collect(Path file,String text,Map<String,String> sources,Map<String,String> observed,deal.module.SourceModuleResolver resolver,ImportPolicy policy) {
+        if(sources.putIfAbsent(file.toString(),DealUiDealSource.parserSource(text))!=null)return;
+        observed.put(file.toString(),text);
+        var parsed=new Parser(new Lexer(DealUiDealSource.parserSource(text),file.toString()).tokenize().tokens(),file.toString()).parse();
+        for(var statement:parsed.program().statements())if(statement instanceof ImportDeclaration imported) {
+            policy.check(file,imported,null);
+            String supplied=imported.modulePath();
+            String resolved=file.resolveSibling(supplied).normalize().toString();
+            if(List.of(supplied,supplied+".deal",supplied+".d.deal",resolved,resolved+".deal",resolved+".d.deal").stream().anyMatch(sources::containsKey))continue;
+            var resolution=UiSourceFiles.resolution(resolver,file,imported);
+            if(resolution instanceof deal.module.SourceModuleResolver.ResolveResult.Resolved found) {
+                Path target=Path.of(found.location().normalizedSourcePath());
+                policy.check(file,imported,target);
+                collect(target,UiSourceFiles.read(target),sources,observed,resolver,policy);
+            }
         }
     }
     static void handlers(SourceSnapshot source, String module, List<UiModel.Handler> handlers) {

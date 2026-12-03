@@ -14,6 +14,8 @@ public final class UiParser {
     private final String source;
     private final List<T> tokens;
     private int position;
+    private final Map<UiModel.Span,UiModel.SyntaxEnvelope> geometry=new LinkedHashMap<>();
+    private UiModel.Span lastBody;
 
     private UiParser(Path file, String source) {
         this.file = file;
@@ -57,10 +59,12 @@ public final class UiParser {
             require(")");
             require(":");
             require("View");
-            views.add(new UiModel.View(exported, root, name, parameters, nodes(), span(start)));
+            var body=nodes();
+            geometry.put(span(start),new UiModel.SyntaxEnvelope(lastBody,null));
+            views.add(new UiModel.View(exported, root, name, parameters, body, span(start)));
         }
         if (views.isEmpty()) fail("UI1001", "At least one view is required", peek());
-        return new UiModel.ViewModule(imports, views, source);
+        return new UiModel.ViewModule(imports, views, source, geometry);
     }
 
     private UiModel.PackModule pack(String source) {
@@ -171,9 +175,10 @@ public final class UiParser {
     }
 
     private List<UiModel.Node> nodes() {
-        require("{");
+        T open=peek(); require("{");
         List<UiModel.Node> result = new ArrayList<>();
         while (!match("}")) result.add(node());
+        lastBody=span(open);
         return List.copyOf(result);
     }
 
@@ -211,10 +216,12 @@ public final class UiParser {
             require(":");
             UiModel.PathExpr key = path();
             require(")");
-            return new UiModel.ForEach(source, new UiModel.Parameter(item, itemType), key, nodes(), span(start));
+            var body=nodes();
+            geometry.put(span(start),new UiModel.SyntaxEnvelope(lastBody,null));
+            return new UiModel.ForEach(source, new UiModel.Parameter(item, itemType), key, body, span(start));
         }
         String name = qualified();
-        require("(");
+        T argumentStart=peek(); require("(");
         Map<String, UiModel.Expr> arguments = new LinkedHashMap<>();
         if (!at(")")) {
             do {
@@ -227,6 +234,7 @@ public final class UiParser {
             } while (match(",") && !at(")"));
         }
         require(")");
+        UiModel.Span argumentSpan=span(argumentStart);
         UiModel.Span childBlock = null;
         List<UiModel.Node> children = List.of();
         if (at("{")) {
@@ -235,6 +243,7 @@ public final class UiParser {
             childBlock = span(childStart);
         }
         match(";");
+        geometry.put(span(start),new UiModel.SyntaxEnvelope(childBlock,argumentSpan));
         return new UiModel.Call(name, arguments, children, childBlock, span(start));
     }
 

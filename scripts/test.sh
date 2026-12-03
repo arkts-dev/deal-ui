@@ -8,6 +8,7 @@ TEST_CLASSES="$ROOT/build/test-classes"
 rm -rf "$TEST_CLASSES"
 mkdir -p "$TEST_CLASSES"
 TEST_SOURCES=(
+  "$ROOT"/src/test/java/deal/ui/UiTestProject.java
   "$ROOT"/src/test/java/deal/ui/UiDiagnosticsV3Test.java
   "$ROOT"/src/test/java/deal/ui/UiNullableElementsTest.java
   "$ROOT"/src/test/java/deal/ui/UiBorrowedValuesTest.java

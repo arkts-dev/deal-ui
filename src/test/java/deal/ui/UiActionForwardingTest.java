@@ -15,7 +15,7 @@ public final class UiActionForwardingTest {
         Files.writeString(project.resolve("app.deal"), UiSourceGenerator.compilerSource(logic));
         Files.writeString(project.resolve("entry.deal"), result.source());
         Files.writeString(project.resolve("deal.json"), "{\"languageVersion\":\"1.6\",\"moduleRoots\":[\".\"]}");
-        if (UiCheckpointCompiler.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0)
+        if (UiTestProject.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0)
             throw new AssertionError(Files.readString(project.resolve("diagnostics.json")));
         Process node = new ProcessBuilder("node", "-e", "const e=require(process.argv[1]),s=e.bridgeInitialState.$f(),p=e.view_Root.$f('r',s).props[0];require('node:assert/strict').equal(e.nextState.$f(s,e['action_'+p.actionSlot].$f(p.actionBindings,7)).n,7);", project.resolve("out/entry.js").toString()).inheritIO().start();
         if (node.waitFor() != 0) throw new AssertionError("Forwarded action failed");

@@ -1127,14 +1127,14 @@ public final class UiCompilerWorkspace {
             UiModel.PackModule pack = UiParser.parsePack(packFile, packSource);
             for (UiModel.View view : views.views()) {
                 SemanticId viewId = new SemanticId("dealui:view:" + view.name());
-                int[] body = viewBodyRange(index, view.span());
+                var body=views.geometry().get(view.span()).body();
                 List<SemanticId> roots = collectNodes(
-                        view.nodes(), viewId, null, view.name(), digest, index, pack, targets, nodeSnapshots);
+                        view.nodes(), viewId, null, view.name(), digest, index, pack, views.geometry(), targets, nodeSnapshots);
                 Target viewTarget = new Target(
                         viewId, viewId, "view", range(view.span(), index),
                         index.offset(view.span().line(), view.span().column()),
                         index.offsetAfter(view.span().endLine(), view.span().endColumn()),
-                        body[0], body[1], true, roots, Map.of(), List.of(), -1);
+                        index.offset(body.line(),body.column())+1, index.offsetAfter(body.endLine(),body.endColumn())-1, true, roots, Map.of(), List.of(), -1);
                 targets.put(viewId, viewTarget);
                 viewSnapshots.add(new UiViewSnapshot(
                         viewId, view.name(), view.root(), range(view.span(), index),
@@ -1389,6 +1389,7 @@ public final class UiCompilerWorkspace {
             String sourceDigest,
             SourceIndex index,
             UiModel.PackModule pack,
+            Map<UiModel.Span,UiModel.SyntaxEnvelope> geometry,
             Map<SemanticId, Target> targets,
             List<UiNodeSnapshot> snapshots) {
         List<SemanticId> result = new ArrayList<>();
@@ -1399,7 +1400,7 @@ public final class UiCompilerWorkspace {
                     .digest(sourceDigest + "\u0000" + nodePath).substring(0, 24));
             List<UiModel.Node> children = children(node);
             List<SemanticId> childIds = collectNodes(
-                    children, viewId, id, nodePath, sourceDigest, index, pack, targets, snapshots);
+                    children, viewId, id, nodePath, sourceDigest, index, pack, geometry, targets, snapshots);
             String kind = node instanceof UiModel.Call ? "call"
                     : node instanceof UiModel.When ? "when" : "for-each";
             String component = node instanceof UiModel.Call call ? call.name() : kind;
@@ -1412,9 +1413,12 @@ public final class UiCompilerWorkspace {
             int end = index.offsetAfter(node.span().endLine(), node.span().endColumn());
             boolean childBlock = node instanceof UiModel.Call call && call.childBlock() != null
                     || node instanceof UiModel.ForEach;
-            int childStart = childBlock ? childContentStart(node, index, start, end) : -1;
-            int childEnd = childBlock ? childContentEnd(node, index, start, end) : -1;
-            int argumentEnd = node instanceof UiModel.Call ? callArgumentEnd(index.source(), start, end) : -1;
+            var envelope=geometry.get(node.span());
+            var body=envelope==null?null:envelope.body();
+            int childStart = childBlock ? index.offset(body.line(),body.column())+1 : -1;
+            int childEnd = childBlock ? index.offsetAfter(body.endLine(),body.endColumn())-1 : -1;
+            var arguments=envelope==null?null:envelope.arguments();
+            int argumentEnd = arguments==null?-1:index.offsetAfter(arguments.endLine(),arguments.endColumn())-1;
             Target target = new Target(
                     id, viewId, kind, range(node.span(), index), start, end,
                     childStart, childEnd,
@@ -1484,55 +1488,11 @@ public final class UiCompilerWorkspace {
         return separator < 0 ? qualified : qualified.substring(separator + 1);
     }
 
-    private static int callArgumentEnd(String source, int start, int end) {
-        int open = source.indexOf('(', start);
-        if (open < 0 || open >= end) return -1;
-        int depth = 1;
-        boolean inString = false;
-        boolean escaped = false;
-        for (int position = open + 1; position < end; position++) {
-            char value = source.charAt(position);
-            if (inString) {
-                if (escaped) escaped = false;
-                else if (value == '\\') escaped = true;
-                else if (value == '"') inString = false;
-                continue;
-            }
-            if (value == '"') inString = true;
-            else if (value == '(') depth++;
-            else if (value == ')' && --depth == 0) return position;
-        }
-        return -1;
-    }
-
     private static int insertionOffset(Analysis analysis, Target parent, int index) {
         if (index < 0 || index > parent.children().size()) throw new IllegalArgumentException("Child index is out of range");
         if (index == parent.children().size()) return parent.contentEnd();
         Target child = analysis.targets().get(parent.children().get(index));
         return child.start();
-    }
-
-    private static int[] viewBodyRange(SourceIndex index, UiModel.Span span) {
-        int start = index.offset(span.line(), span.column());
-        int end = index.offsetAfter(span.endLine(), span.endColumn());
-        int open = index.source().indexOf('{', start);
-        int close = index.source().lastIndexOf('}', end - 1);
-        if (open < 0 || close < open) throw new IllegalArgumentException("View body range is unavailable");
-        return new int[] {open + 1, close};
-    }
-
-    private static int childContentStart(UiModel.Node node, SourceIndex index, int start, int end) {
-        if (node instanceof UiModel.Call call && call.childBlock() != null) {
-            return index.offset(call.childBlock().line(), call.childBlock().column()) + 1;
-        }
-        return index.source().indexOf('{', start) + 1;
-    }
-
-    private static int childContentEnd(UiModel.Node node, SourceIndex index, int start, int end) {
-        if (node instanceof UiModel.Call call && call.childBlock() != null) {
-            return index.offsetAfter(call.childBlock().endLine(), call.childBlock().endColumn()) - 1;
-        }
-        return index.source().lastIndexOf('}', end - 1);
     }
 
     private static String applyReplacements(String source, List<Replacement> replacements, SourceIndex index) {

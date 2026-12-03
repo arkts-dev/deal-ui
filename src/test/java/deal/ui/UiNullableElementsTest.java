@@ -107,7 +107,7 @@ public final class UiNullableElementsTest {
         Files.writeString(js.resolve("app.deal"), UiSourceGenerator.compilerSource(logic) + generated.augmentation());
         Files.writeString(js.resolve("entry.deal"), generated.source());
         Files.writeString(js.resolve("deal.json"), "{\"languageVersion\":\"1.6\",\"moduleRoots\":[\".\"]}");
-        check(UiCheckpointCompiler.compile(js.resolve("entry.deal"), js.resolve("out"), js.resolve("diagnostics.json")) == 0, "JS generated helper/action samples compile");
+        check(UiTestProject.compile(js.resolve("entry.deal"), js.resolve("out"), js.resolve("diagnostics.json")) == 0, "JS generated helper/action samples compile");
         Process node = new ProcessBuilder("node", ROOT.resolve("src/test/js/nullable-elements.test.js").toString(), js.resolve("out").toString(), ROOT.toString()).inheritIO().start();
         check(node.waitFor() == 0, "JS nullable elements execute and checkpoint");
     }

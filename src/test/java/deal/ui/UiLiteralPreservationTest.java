@@ -18,7 +18,7 @@ public final class UiLiteralPreservationTest {
         Files.writeString(project.resolve("app.deal"), logic);
         Files.writeString(project.resolve("entry.deal"), generated.source());
         Files.writeString(project.resolve("deal.json"), "{\"languageVersion\":\"1.6\",\"moduleRoots\":[\".\"]}");
-        if (UiCheckpointCompiler.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0)
+        if (UiTestProject.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0)
             throw new AssertionError(Files.readString(project.resolve("diagnostics.json")));
         Process node = new ProcessBuilder("node", "-e", "const e=require(process.argv[1]);require('node:assert/strict').equal(e.view_Root.$f('root',e.bridgeInitialState.$f()).props[0].stringValue,process.argv[2]);",
                 project.resolve("out/entry.js").toString(), text).inheritIO().start();

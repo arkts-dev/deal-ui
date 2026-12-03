@@ -22,7 +22,7 @@ public final class UiWhenNarrowingTest {
             Files.writeString(project.resolve("app.deal"), logic + generated.augmentation());
             Files.writeString(project.resolve("entry.deal"), generated.source());
             Files.writeString(project.resolve("deal.json"), "{\"languageVersion\":\"1.6\",\"moduleRoots\":[\".\"]}");
-            if (UiCheckpointCompiler.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0) throw new AssertionError(Files.readString(project.resolve("diagnostics.json")));
+            if (UiTestProject.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0) throw new AssertionError(Files.readString(project.resolve("diagnostics.json")));
             var node = new ProcessBuilder("node", "-e", "const e=require(process.argv[1]),a=require('node:assert/strict'),s=e.bridgeInitialState.$f();a.equal(e.view_Root.$f('r',s).props[0].stringValue,'yes');s.child=null;a.equal(e.view_Root.$f('r',s).props[0].stringValue,'no');", project.resolve("out/entry.js").toString()).inheritIO().start();
             if (node.waitFor() != 0) throw new AssertionError("Branch execution failed");
         }
@@ -39,7 +39,7 @@ public final class UiWhenNarrowingTest {
                 Map.of("./pack", UiParser.parsePack(project.resolve("pack"), actionPack)), Path.of("."));
         Files.writeString(project.resolve("app.deal"), UiSourceGenerator.compilerSource(actionLogic) + actionGenerated.augmentation());
         Files.writeString(project.resolve("entry.deal"), actionGenerated.source());
-        if (UiCheckpointCompiler.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0) throw new AssertionError(Files.readString(project.resolve("diagnostics.json")));
+        if (UiTestProject.compile(project.resolve("entry.deal"), project.resolve("out"), project.resolve("diagnostics.json")) != 0) throw new AssertionError(Files.readString(project.resolve("diagnostics.json")));
         var actionNode = new ProcessBuilder("node", "-e", "const e=require(process.argv[1]),s=e.bridgeInitialState.$f(),p=e.view_Root.$f('r',s).children[0].props.find(p=>p.kind==='action');require('node:assert/strict').equal(e.nextState.$f(s,e['action_'+p.actionSlot].$f(p.actionBindings)).child,null);", project.resolve("out/entry.js").toString()).inheritIO().start();
         if (actionNode.waitFor() != 0) throw new AssertionError("Guarded iteration/captured action failed");
         Path jvm = Files.createTempDirectory("ui-when-jvm-");

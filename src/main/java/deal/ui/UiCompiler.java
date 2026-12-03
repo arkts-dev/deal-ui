@@ -1,21 +1,13 @@
 package deal.ui;
 
+import deal.amend.*;
 import deal.ast.ImportDeclaration;
-import deal.ast.StatementNode;
-import deal.ast.TokenType;
 import deal.codegen.jvm.JvmNames;
-import deal.diagnostics.CompilerDiagnostic;
-import deal.lexer.LexResult;
-import deal.lexer.Lexer;
-import deal.lexer.Token;
-import deal.parser.ParseResult;
-import deal.parser.Parser;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -67,9 +59,20 @@ public final class UiCompiler {
         }
         if (deal == null) throw new IOException("Root view must import its application DEAL module");
         UiChecker checker = new UiChecker();
+        var approved=List.of(new ApprovedRoot(deal.toRealPath().getParent(),"application"),new ApprovedRoot(frameworkRoot.toRealPath(),"framework"));
+        checker.importPolicy((importer,imported,resolved)-> {
+            String specifier=imported.modulePath();
+            try {
+                if(Path.of(specifier).isAbsolute())throw escapedDependency(importer,specifier,approved);
+                if(resolved!=null && (approvedRoot(resolved,approved)==null||approvedRoot(resolved.toRealPath(),approved)==null))
+                    throw escapedDependency(importer,specifier,approved);
+            } catch(IOException failure) { throw new java.io.UncheckedIOException(failure); }
+        });
         checker.frameworkSources(frameworkRoot);
         String dealSource = Files.readString(deal);
-        UiModel.DealModule dealModule = checker.parseDeal(deal, dealSource);
+        UiModel.DealModule dealModule;
+        try { dealModule=checker.parseDeal(deal,dealSource); }
+        catch(java.io.UncheckedIOException failure) { throw failure.getCause(); }
         UiModel.CheckedProgram checked;
         try { checked = checker.check(view, views, deal, dealModule, packs); }
         catch (UiDiagnostic failure) {
@@ -84,9 +87,8 @@ public final class UiCompiler {
 
         Path project = destination.resolve("deal");
         Files.createDirectories(project);
-        Path stagedApplication = stageDependencies(deal, project, generatedDeal.appAugmentation());
         Path entry = project.resolve("ui_application.deal");
-        Files.writeString(entry, rewriteApplicationImport(generatedDeal.source(), deal, entry, relativeSpecifier(entry, stagedApplication)));
+        stageSources(checker.sourceSnapshot(), deal, project, entry, generatedDeal);
 
         Path generated = destination.resolve("generated");
         Files.createDirectories(generated);
@@ -135,91 +137,51 @@ public final class UiCompiler {
         return "public final class " + uiClass + " {\n  private " + uiClass + "() {}\n  public static void main(String[] args) { deal.ui.UiLauncher.launch(new " + bridgeClass + "()); }\n}\n";
     }
 
-    private Map<Path, Path> stagedDependencies = Map.of();
-
-    private Path stageDependencies(Path application, Path project, String augmentation) throws IOException {
-        Path canonicalApplication = application.toRealPath();
-        List<ApprovedRoot> roots = List.of(
-            new ApprovedRoot(canonicalApplication.getParent().toRealPath(), "application"),
-            new ApprovedRoot(frameworkRoot.toRealPath(), "framework")
-        );
-        Map<Path, Path> staged = new LinkedHashMap<>();
-        staged.put(canonicalApplication, stageTarget(canonicalApplication, project, roots));
-        stageDependency(canonicalApplication, project, roots, staged, augmentation);
-        stagedDependencies = Map.copyOf(staged);
-        return staged.get(canonicalApplication);
-    }
-
-    private void stageDependency(Path source, Path project, List<ApprovedRoot> roots, Map<Path, Path> staged, String augmentation) throws IOException {
-        String value = Files.readString(source);
-        ParsedImports parsed = parsedImports(source, value);
-        List<Replacement> replacements = new ArrayList<>();
-        for (ParsedImport imported : parsed.imports()) {
-            String specifier = imported.declaration().modulePath();
-            Path canonical;
-            if (isRelative(specifier)) {
-                canonical = resolveDealDependency(source, specifier, roots);
-            } else if (specifier.equals("ui/values")) {
-                canonical = frameworkRoot.resolve("ui/values.deal").toRealPath();
-            } else if (specifier.equals("host/storage")) {
-                continue;
-            } else if (Path.of(specifier).isAbsolute()) {
-                throw escapedDependency(source, specifier, roots);
-            } else {
-                throw new IOException("Unsupported bare DEAL dependency '" + specifier + "' imported by " + logicalSource(source, roots));
-            }
-            Path target = staged.get(canonical);
-            if (target == null) {
-                target = stageTarget(canonical, project, roots);
-                staged.put(canonical, target);
-                stageDependency(canonical, project, roots, staged, "");
-            }
-            String rewritten = relativeSpecifier(staged.get(source), target);
-            int start = imported.token().startScalarOffset();
-            int end = imported.token().endScalarOffset();
-            replacements.add(new Replacement(start, end, quote(rewritten)));
+    private void stageSources(SourceSnapshot checked,Path application,Path project,Path entry,UiDealGenerator.Output generated) throws IOException {
+        List<ApprovedRoot> roots=List.of(new ApprovedRoot(application.toRealPath().getParent(),"application"),new ApprovedRoot(frameworkRoot.toRealPath(),"framework"));
+        var resolver=UiSourceFiles.resolver(application,frameworkRoot);
+        var sources=new LinkedHashMap<String,String>();
+        checked.modules().forEach((name,unit)->sources.put(name,unit.source()));
+        var origins=new LinkedHashMap<String,Path>();
+        for(String name:List.of("core","store","actions","effects","reconcile","session")) {
+            Path path=frameworkRoot.resolve("ui/"+name+".deal");
+            String key=application.resolveSibling("ui/"+name+".deal").toString();
+            if(sources.containsKey(key))throw new IOException("Generated framework module conflicts with application dependency");
+            sources.put(key,Files.readString(path));
+            origins.put(key,path);
         }
-        Path target = staged.get(source);
-        Files.createDirectories(target.getParent());
-        Files.writeString(target, compilerSource(rewrite(value, replacements) + augmentation));
-    }
-
-    private ParsedImports parsedImports(Path source, String value) throws IOException {
-        LexResult lexed = new Lexer(compilerSource(value), source.toString()).tokenize();
-        ParseResult parsed = new Parser(lexed.tokens(), source.toString()).parse();
-        var diagnostics = new ArrayList<CompilerDiagnostic>(lexed.diagnostics());
-        diagnostics.addAll(parsed.diagnostics());
-        if (diagnostics.stream().anyMatch(d -> d.severity().equals("error")))
-            throw UiDiagnostic.compilerBatch(diagnostics, source, value);
-        Map<Integer, Token> pathTokens = new HashMap<>();
-        List<Token> tokens = lexed.tokens();
-        for (int i = 0; i + 5 < tokens.size(); i++) {
-            if (tokens.get(i).type() == TokenType.IMPORT && tokens.get(i + 1).type() == TokenType.STAR && tokens.get(i + 2).type() == TokenType.AS && tokens.get(i + 4).type() == TokenType.FROM && tokens.get(i + 5).type() == TokenType.STRING_LITERAL) pathTokens.put(tokens.get(i).startScalarOffset(), tokens.get(i + 5));
+        String virtual=application.resolveSibling("ui_application.deal").toString();
+        sources.put(virtual,generated.source());
+        sources.put(application.toString(),sources.get(application.toString())+generated.appAugmentation());
+        var snapshot=SourceAnalysis.check(sources,UiCheckedSource.CLOSED);
+        if(snapshot.diagnostics().stream().anyMatch(d->d.severity().equals("error")))
+            throw UiDiagnostic.compilerBatch(snapshot.diagnostics(),application,sources.get(application.toString()));
+        var targets=new LinkedHashMap<String,Path>();
+        for(String module:sources.keySet()) {
+            Path path=Path.of(module);
+            if(module.equals(virtual))targets.put(module,entry);
+            else if(path.isAbsolute())targets.put(module,stageTarget(origins.getOrDefault(module,path).toRealPath(),project,roots));
+            else if(module.equals("ui/values.deal"))targets.put(module,stageTarget(frameworkRoot.resolve(module).toRealPath(),project,roots));
+            else if(!module.equals("host/storage.d.deal"))throw new IOException("No staging source for "+module);
         }
-        List<ParsedImport> imports = new ArrayList<>();
-        for (StatementNode statement : parsed.program().statements()) {
-            if (statement instanceof ImportDeclaration imported) {
-                Token token = pathTokens.get(imported.span().startScalarOffset());
-                if (token == null || !token.hasScalarOffsets()) throw new IOException("Unable to locate import source span in " + source + ": " + imported.modulePath());
-                imports.add(new ParsedImport(imported, token));
+        for(var unit:targets.entrySet()) {
+            var imports=new LinkedHashMap<BindingRef,String>();
+            for(var imported:UiSourceFiles.imports(snapshot,unit.getKey()).entrySet()) {
+                String specifier=imported.getValue().modulePath();
+                if(specifier.equals("host/storage"))continue;
+                Path target;
+                if(unit.getKey().equals(virtual)&&specifier.startsWith("./ui/"))target=targets.get(application.resolveSibling(specifier+".deal").normalize().toString());
+                else {
+                    Path resolved=UiSourceFiles.resolve(resolver,origins.getOrDefault(unit.getKey(),Path.of(unit.getKey()).isAbsolute()?Path.of(unit.getKey()):frameworkRoot.resolve(unit.getKey())),imported.getValue());
+                    if(approvedRoot(resolved,roots)==null || approvedRoot(resolved.toRealPath(),roots)==null)
+                        throw escapedDependency(Path.of(unit.getKey()),specifier,roots);
+                    target=stageTarget(resolved.toRealPath(),project,roots);
+                }
+                imports.put(imported.getKey(),UiSourceFiles.relative(unit.getValue(),target));
             }
+            Files.createDirectories(unit.getValue().getParent());
+            Files.writeString(unit.getValue(),UiSourceFiles.imports(snapshot,unit.getKey(),imports));
         }
-        return new ParsedImports(List.copyOf(imports));
-    }
-
-    private void requireValid(Path source, List<CompilerDiagnostic> diagnostics) throws IOException {
-        if (diagnostics.stream().anyMatch(d -> d.severity().equals("error")))
-            throw UiDiagnostic.compilerBatch(diagnostics, source, Files.readString(source));
-    }
-
-    private Path resolveDealDependency(Path source, String specifier, List<ApprovedRoot> roots) throws IOException {
-        Path path = source.getParent().resolve(specifier).normalize();
-        if (approvedRoot(path, roots) == null) throw escapedDependency(source, specifier, roots);
-        Path dependency = Files.isRegularFile(path) ? path : Path.of(path + ".deal");
-        if (!Files.isRegularFile(dependency)) throw new IOException("Missing relative DEAL dependency '" + specifier + "' imported by " + logicalSource(source, roots));
-        Path canonical = dependency.toRealPath();
-        if (approvedRoot(canonical, roots) == null) throw escapedDependency(source, specifier, roots);
-        return canonical;
     }
 
     private Path stageTarget(Path source, Path project, List<ApprovedRoot> roots) throws IOException {
@@ -243,59 +205,8 @@ public final class UiCompiler {
         return root == null ? source.getFileName().toString() : root.prefix() + "/" + root.path().relativize(source).toString().replace(java.io.File.separatorChar, '/');
     }
 
-    private String relativeSpecifier(Path importer, Path dependency) {
-        String relative = importer.getParent().relativize(dependency).toString().replace(java.io.File.separatorChar, '/');
-        if (!relative.startsWith(".")) relative = "./" + relative;
-        return stripSuffix(relative, ".deal");
-    }
-
-    private String rewriteApplicationImport(String source, Path application, Path generatedEntry, String specifier) throws IOException {
-        LexResult lexed = new Lexer(source, application.toString()).tokenize();
-        requireValid(application, lexed.diagnostics());
-        List<Token> tokens = lexed.tokens();
-        List<Replacement> imports = new ArrayList<>();
-        boolean applicationImport = false;
-        for (int index = 0; index < tokens.size(); index++) {
-            if (tokens.get(index).type() != TokenType.IMPORT) continue;
-            for (int cursor = index + 1; cursor < tokens.size(); cursor++) {
-                Token token = tokens.get(cursor);
-                if (token.type() == TokenType.STRING_LITERAL && cursor > index && tokens.get(cursor - 1).type() == TokenType.FROM) {
-                    int start = token.startScalarOffset();
-                    int end = token.endScalarOffset();
-                    if (!applicationImport) {
-                        imports.add(new Replacement(start, end, quote(specifier))); applicationImport = true;
-                    } else {
-                        String imported = token.lexeme().substring(1, token.lexeme().length() - 1);
-                        if (isRelative(imported)) {
-                            Path dependency = application.getParent().resolve(imported).normalize();
-                            if (!Files.isRegularFile(dependency)) dependency = Path.of(dependency + ".deal");
-                            Path staged = Files.isRegularFile(dependency) ? stagedDependencies.get(dependency.toRealPath()) : null;
-                            if (staged != null) imports.add(new Replacement(start, end, quote(relativeSpecifier(generatedEntry, staged))));
-                        }
-                    }
-                    break;
-                }
-                if (token.type() == TokenType.SEMICOLON) break;
-            }
-        }
-        if (!applicationImport) throw new IOException("Generated UI application has no application import");
-        return rewrite(source, imports);
-    }
-
-    private String rewrite(String source, List<Replacement> replacements) {
-        StringBuilder rewritten = new StringBuilder(source);
-        replacements.stream().sorted((left, right) -> Integer.compare(right.start(), left.start())).forEach(replacement -> rewritten.replace(replacement.start(), replacement.end(), replacement.value()));
-        return rewritten.toString();
-    }
-
-    private String quote(String value) { return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""; }
-    private String compilerSource(String source) { return source.replaceAll("(?m)^(\\s*)// @(ui-(?:update|effect|effect-policy|effect-failure))(\\s*)$", "$1//  $2$3"); }
-    private boolean isRelative(String specifier) { return specifier.startsWith("./") || specifier.startsWith("../"); }
     private Path resolve(Path parent, String specifier) { Path path = parent.resolve(specifier).normalize(); if (Files.isRegularFile(path)) return path; if (Files.isRegularFile(Path.of(path + ".deal"))) return Path.of(path + ".deal"); if (Files.isRegularFile(Path.of(path + ".dealui-pack"))) return Path.of(path + ".dealui-pack"); return path; }
     private record ApprovedRoot(Path path, String prefix) {}
-    private record ParsedImport(ImportDeclaration declaration, Token token) {}
-    private record ParsedImports(List<ParsedImport> imports) {}
-    private record Replacement(int start, int end, String value) {}
     private void run(List<String> command, Path directory, String label) throws IOException, InterruptedException { Process process = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true).start(); String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8); int exit = process.waitFor(); if (exit != 0) throw new IOException(label + " failed (" + exit + "):\n" + output); }
     private String stripSuffix(String value, String suffix) { return value.endsWith(suffix) ? value.substring(0, value.length() - suffix.length()) : value; }
     private String javaExecutable() { return Path.of(System.getProperty("java.home"), "bin", "java").toString(); }

@@ -35,35 +35,17 @@ public final class UiChecker {
     private final Map<String, String> declarations = new LinkedHashMap<>();
     private deal.amend.SourceSnapshot checkedSource;
     private UiSemanticContext semantics;
-    private final Map<String, UiModel.DealClass> externalClasses = new LinkedHashMap<>();
+    private UiCheckedSource.ImportPolicy importPolicy=(file,imported,resolved)->{};
+    void importPolicy(UiCheckedSource.ImportPolicy policy) { importPolicy=policy; }
+    deal.amend.SourceSnapshot sourceSnapshot() { return checkedSource; }
     void frameworkSources(Path root) {
         try {
             declarations.put("ui/values.deal", java.nio.file.Files.readString(root.resolve("ui/values.deal")));
             declarations.put("host/storage.d.deal", java.nio.file.Files.readString(root.resolve("ui/host/storage.d.deal")));
         } catch (java.io.IOException failure) { throw new IllegalArgumentException("Missing framework sources", failure); }
     }
-    void externalDeclarations(Map<String, UiModel.PackModule> packs, Map<String, String> declarations) {
+    void externalDeclarations(Map<String, String> declarations) {
         this.declarations.putAll(declarations);
-        for (var pack : UiNominals.packs(packs).values()) for (var imported : pack.imports()) {
-            String source = declarations.get(imported.specifier());
-            if (source == null) continue;
-            var module = parseDeal(Path.of("external.d.deal"), source);
-            for (var clazz : module.classes().values()) {
-                var fields = new LinkedHashMap<String, UiModel.Field>();
-                for (var field : clazz.fields().values()) fields.put(field.name(), new UiModel.Field(field.name(),
-                        module.classes().containsKey(field.type().name()) ? field.type().withName(imported.alias() + "." + field.type().name()) : field.type(),
-                        field.defaultValue(), field.span(), field.optional()));
-                externalClasses.put(imported.alias() + "." + clazz.name(), new UiModel.DealClass(clazz.name(), fields, clazz.exported()));
-            }
-        }
-    }
-
-    private void registerModule(String alias, UiModel.DealModule module) {
-        module.classes().forEach((name, clazz) -> {
-            var fields = new LinkedHashMap<String, UiModel.Field>();
-            clazz.fields().forEach((key, f) -> fields.put(key, new UiModel.Field(key, UiNominals.rename(f.type(), n -> module.classes().containsKey(n) ? alias + "." + n : n), f.defaultValue(), f.span(), f.optional())));
-            externalClasses.put(alias + "." + name, new UiModel.DealClass(name, fields, clazz.exported()));
-        });
     }
 
     public List<UiDiagnostic> diagnose(Path viewFile, UiModel.ViewModule module, Path dealFile,
@@ -78,20 +60,12 @@ public final class UiChecker {
     }
     public UiModel.DealModule parseDeal(Path file, String source) {
         consumedSources.put(file.toString(), source);
-        var snapshot = UiCheckedSource.check(file, source, declarations, consumedSources);
+        var snapshot = UiCheckedSource.check(file, source, declarations, consumedSources, importPolicy);
         var program = snapshot.modules().get(file.toAbsolutePath().normalize().toString()).ast();
         var module = dealModule(program, file, source);
         UiCheckedSource.handlers(snapshot, file.toAbsolutePath().normalize().toString(), module.handlers());
-        for (StatementNode statement : program.statements()) if (statement instanceof deal.ast.ImportDeclaration imported && imported.modulePath().startsWith(".")) {
-            Path dependency = file.toAbsolutePath().getParent().resolve(imported.modulePath()).normalize();
-            if (!java.nio.file.Files.isRegularFile(dependency)) dependency = Path.of(dependency + ".deal");
-            if (java.nio.file.Files.isRegularFile(dependency) && !consumedSources.containsKey(dependency.toString())) {
-                try { registerModule(UiNominals.alias(imported.modulePath(), file), parseDeal(dependency, java.nio.file.Files.readString(dependency))); }
-                catch (java.io.IOException failure) { throw new IllegalArgumentException("Cannot read imported DEAL declaration", failure); }
-            }
-        }
         checkedSource = snapshot;
-        return new UiModel.DealModule(module.classes(), module.functions(), module.handlers(), module.source(), module.imports(), externalClasses);
+        return new UiModel.DealModule(module.classes(), module.functions(), module.handlers(), module.source(), module.imports());
     }
 
     public UiModel.CheckedProgram check(Path viewFile, UiModel.ViewModule viewModule, Path dealFile,
@@ -176,7 +150,7 @@ public final class UiChecker {
             pack.tokens().forEach((name, value) -> tokens.put(imported.alias() + "." + name,
                     new UiModel.Token(value.name(), qualifyPackType(value.type(), imported.alias(), pack), value.value(), value.span())));
         }
-        semantics = new UiSemanticContext(checkedSource, dealFile, typeNames, packClasses, deal);
+        semantics = new UiSemanticContext(checkedSource, dealFile, typeNames, packClasses);
         validatePackTypes(packClasses, tokens, deal);
         validatePack(components, packClasses, tokens);
 
@@ -193,6 +167,12 @@ public final class UiChecker {
         scope.put(root.parameters().get(0).name(), new UiModel.TypeRef(stateType, false, false));
         List<UiModel.RenderNode> nodes = lower(root.nodes(), root.name(), scope, views, components, packClasses,
             tokens, deal, aliases, reachableActions, new LinkedHashSet<>());
+        // Every emitted view has checked facts, including unreferenced helpers.
+        for(var view:views.values()) if(view!=root && view.parameters().stream().noneMatch(p->p.type().name().equals("Action"))) {
+            var parameters=new LinkedHashMap<String,UiModel.TypeRef>();
+            view.parameters().forEach(p->parameters.put(p.name(),p.type()));
+            lower(view.nodes(),view.name(),parameters,views,components,packClasses,tokens,deal,aliases,new LinkedHashSet<>(),new LinkedHashSet<>());
+        }
         validateParentContracts(nodes, null, components);
         for (String action : reachableActions) {
             if (!updates.containsKey(action)) error("UI2005", "Reachable action '" + action + "' requires exactly one @ui-update", root.span());
@@ -442,14 +422,14 @@ public final class UiChecker {
                                  UiModel.DealModule deal, Map<String, UiModel.PackClass> packClasses,
                                  Map<String, UiModel.Token> tokens,
                                  Map<String, String> aliases, Set<String> actions, UiModel.Event event) {
-        if (expression instanceof UiModel.Literal literal) return new UiModel.TypeRef(literal.type(), false, false);
+        if (expression instanceof UiModel.Literal) return semantics.type(expression, scope, tokens);
         if (expression instanceof UiModel.PathExpr path) return pathType(path, scope, deal, packClasses, tokens);
         if (expression instanceof UiModel.Has has) {
             pathType(has.path(), scope, deal, packClasses, tokens);
             List<String> parts = has.path().parts();
             if (parts.size() < 2) error("UI2017", "has requires an optional final field, not a parameter", has.span());
             if (!semantics.optionalField(has.path(), scope, tokens)) error("UI2017", "has requires an optional final field", has.span());
-            return primitive("boolean");
+            return semantics.type(expression, scope, tokens);
         }
         if (expression instanceof UiModel.Action action) {
             String name = typeNames.getOrDefault(action.name(), action.name());
@@ -475,7 +455,7 @@ public final class UiChecker {
                                      Map<String, UiModel.Token> tokens) {
         String joined = String.join(".", path.parts());
         UiModel.Token token = tokens.get(joined);
-        if (token != null) return token.type();
+        if (token != null) return semantics.type(path, scope, tokens);
         UiModel.TypeRef current = scope.get(path.parts().get(0));
         if (current == null) throw new UiDiagnostic("UI2021", "Unknown path root '" + path.parts().get(0)
                 + "'. Only bindings visible in this lexical scope may be used.", path.span().file(), path.span().line(), path.span().column(),
@@ -807,7 +787,7 @@ public final class UiChecker {
         });
         var importedModules = new LinkedHashMap<String, String>();
         imports.values().forEach(specifier -> importedModules.put(UiNominals.alias(specifier, file), specifier));
-        return new UiModel.DealModule(normalized, functionInfo, handlers, file, importedModules, Map.of());
+        return new UiModel.DealModule(normalized, functionInfo, handlers, file, importedModules);
     }
 
     private boolean policyMayStart(Block block) {

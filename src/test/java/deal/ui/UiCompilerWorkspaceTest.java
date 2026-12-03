@@ -68,6 +68,7 @@ public final class UiCompilerWorkspaceTest {
         typeMismatchPublishesExpectedAndActualTypes();
         absentDeclaredPropertyCanBeInserted();
         childInsertionUsesTheActualChildBlock();
+        parserGeometryIgnoresQuotedAndCommentDelimiters();
         staleNodeCannotModifyNewRevision();
         canonicalFacadeBlocksCrossArtifactMismatch();
         ancestorSubtreeCanRepairDescendantInterfaceErrors();
@@ -470,6 +471,21 @@ public final class UiCompilerWorkspaceTest {
         check(result.source().contains("action app.IncrementAction {}"), "action object must remain intact");
         check(result.source().indexOf("Inserted") > result.source().indexOf("ui.Button"),
                 "new child must be inserted in the component child block");
+    }
+
+    private static void parserGeometryIgnoresQuotedAndCommentDelimiters() {
+        String source=UI.replace("ui.Column(onClick:","ui.Column(/* ) } 😀 */ onClick:")
+                .replace("ui.Text(value: state.title)","ui.Text(value: \"😀 ) } { (\" /* ) } */)");
+        var inspection=UiCompilerWorkspace.inspect(DEAL,source,PACK,"./ui.pack");
+        check(inspection.diagnostics().isEmpty(),"delimiter fixture checks");
+        var text=inspection.nodes().stream().filter(n->n.component().equals("ui.Text")).findFirst().orElseThrow();
+        var property=UiCompilerWorkspace.apply(DEAL,source,PACK,"./ui.pack",inspection.sourceDigest(),
+                List.of(new UiCompilerWorkspace.SetProperty(text.id(),"tone","\"accent\"")));
+        check(property.accepted()&&property.source().contains("/* ) } */"),"parser argument end preserves comment delimiters");
+        var column=inspection.nodes().stream().filter(n->n.component().equals("ui.Column")).findFirst().orElseThrow();
+        var child=UiCompilerWorkspace.apply(DEAL,source,PACK,"./ui.pack",inspection.sourceDigest(),
+                List.of(new UiCompilerWorkspace.InsertChild(column.id(),column.children().size(),"ui.Text(value: \"last\")")));
+        check(child.accepted()&&child.source().indexOf("\"last\"")>child.source().indexOf("ui.Button"),"parser body envelope ignores nested action/string/comment braces");
     }
 
     private static void canonicalFacadeBlocksCrossArtifactMismatch() {

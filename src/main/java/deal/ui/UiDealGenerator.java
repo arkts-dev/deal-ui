@@ -10,10 +10,8 @@ final class UiDealGenerator {
     record Output(String source, String appAugmentation, Map<Integer, GeneratedAction> actions, Map<String, Integer> actionIds, Map<String, Integer> effectIds) {}
 
     private final UiModel.CheckedProgram program;
-    private final java.nio.file.Path frameworkRoot;
     private final Map<String, String> nominalImports = new LinkedHashMap<>();
     private String schemaDigest;
-    private final Map<String, UiModel.DealClass> nominalClasses = new LinkedHashMap<>();
     private final Map<Integer, GeneratedAction> actions = new LinkedHashMap<>();
     private final Map<String, Integer> actionIds = new LinkedHashMap<>();
     private final Map<String, Integer> effectIds = new LinkedHashMap<>();
@@ -27,12 +25,10 @@ final class UiDealGenerator {
 
     UiDealGenerator(UiModel.CheckedProgram program, java.nio.file.Path frameworkRoot) {
         this.program = program;
-        this.frameworkRoot = frameworkRoot;
         program.deal().imports().forEach((alias, specifier) -> {
             boolean used = program.deal().classes().values().stream().flatMap(c -> c.fields().values().stream()).anyMatch(f -> f.type().name().contains(alias + "."));
             if (used) nominalImports.put(alias, specifier);
         });
-        nominalClasses.putAll(program.deal().importedClasses());
         schemaDigest = digest(stateSchema(program));
         for (UiModel.View view : program.views().values()) if (!actionView(view)) { expandForwarding(view.nodes()); indexIterations(view.nodes()); }
         int id = 0;
@@ -49,18 +45,11 @@ final class UiDealGenerator {
             String declaration = declarations.get(imported.specifier());
             if (declaration == null && (imported.specifier().equals("./" + moduleName(program.dealSource())) || imported.specifier().equals("./" + moduleName(program.dealSource()) + ".deal"))) {
                 nominalImports.put(imported.alias(), imported.specifier());
-                program.deal().classes().forEach((name, clazz) -> nominalClasses.put(imported.alias() + "." + name, clazz));
                 continue;
             }
             if (declaration == null) throw new UiDiagnostic("UI2053", "Missing nominal declaration: " + imported.specifier(), program.viewSource(), 1, 1);
             String previous = nominalImports.putIfAbsent(imported.alias(), imported.specifier());
             if (previous != null && !previous.equals(imported.specifier())) throw new IllegalArgumentException("Conflicting nominal alias");
-            var parsed = new UiChecker().parseDeal(java.nio.file.Path.of("external.d.deal"), declaration);
-            for (var clazz : parsed.classes().values()) {
-                var fields = new LinkedHashMap<String, UiModel.Field>();
-                clazz.fields().forEach((name, field) -> fields.put(name, new UiModel.Field(name, UiNominals.rename(field.type(), n -> parsed.classes().containsKey(n) ? imported.alias() + "." + n : n), field.defaultValue(), field.span(), field.optional())));
-                nominalClasses.put(imported.alias() + "." + clazz.name(), new UiModel.DealClass(clazz.name(), fields, clazz.exported()));
-            }
         }
     }
 
@@ -88,6 +77,9 @@ final class UiDealGenerator {
         String app = moduleName(program.dealSource());
         validateEffectPolicyTypes();
         StringBuilder out = new StringBuilder();
+        nominalImports.forEach((alias,specifier)->out.append("import * as ").append(alias).append(" from ").append(quote(specifier)).append(";\n"));
+        for(String module:List.of("core","store","actions","effects","reconcile","session"))
+            out.append("import * as ").append(module).append(" from \"./ui/").append(module).append("\";\n");
         out.append("import * as app from \"./").append(app).append("\";\n\n")
             .append("export class UiAction {\n  slot: number;\n");
         for (Map.Entry<String, Integer> entry : actionIds.entrySet()) out.append("  nominal").append(entry.getValue()).append("?: app.").append(entry.getKey()).append(";\n");
@@ -108,18 +100,18 @@ final class UiDealGenerator {
         if (sessionExports) {
         generateCheckActions(out);
         out.append("export function bridgeSchemaDigest(): string { return ").append(quote(schemaDigest)).append("; }\n");
-        out.append("export function bridgePayloadNumber(text: string): number { return payloadNumber(text); }\n");
-        out.append("export function bridgeFrameVisibility(visible: boolean): FrameClock { return frameVisibility(visible); }\n")
-            .append("export function bridgeFrameSample(current: FrameClock, now: number): FrameClock { return frameSample(current,now); }\n");
-        out.append("export function bridgeSessionStatus(): SessionStatus { return {inFlight: 0, version: 1, fault: \"\"}; }\n")
-            .append("export function bridgeSessionCommitted(current: SessionStatus): SessionStatus { return sessionCommitted(current); }\n")
-            .append("export function bridgeSessionStarted(current: SessionStatus): SessionStatus { return sessionStarted(current); }\n")
-            .append("export function bridgeSessionExited(current: SessionStatus): SessionStatus { return sessionExited(current); }\n")
-            .append("export function bridgeSessionFailed(current: SessionStatus, message: string, effect: boolean): SessionStatus { return sessionFailed(current, message, effect); }\n")
-            .append("export function bridgeReplacementReady(current: SessionStatus): boolean { return sessionReplacementReady(current); }\n");
+        out.append("export function bridgePayloadNumber(text: string): number { return session.payloadNumber(text); }\n");
+        out.append("export function bridgeFrameVisibility(visible: boolean): session.FrameClock { return session.frameVisibility(visible); }\n")
+            .append("export function bridgeFrameSample(current: session.FrameClock, now: number): session.FrameClock { return session.frameSample(current,now); }\n");
+        out.append("export function bridgeSessionStatus(): session.SessionStatus { return {inFlight: 0, version: 1, fault: \"\"}; }\n")
+            .append("export function bridgeSessionCommitted(current: session.SessionStatus): session.SessionStatus { return session.sessionCommitted(current); }\n")
+            .append("export function bridgeSessionStarted(current: session.SessionStatus): session.SessionStatus { return session.sessionStarted(current); }\n")
+            .append("export function bridgeSessionExited(current: session.SessionStatus): session.SessionStatus { return session.sessionExited(current); }\n")
+            .append("export function bridgeSessionFailed(current: session.SessionStatus, message: string, effect: boolean): session.SessionStatus { return session.sessionFailed(current, message, effect); }\n")
+            .append("export function bridgeReplacementReady(current: session.SessionStatus): boolean { return session.sessionReplacementReady(current); }\n");
         out.append("export function bridgeInitialState(): app.").append(program.rootStateType()).append(" { return app.initialState(); }\n")
-            .append("export function bridgeProp(name: string, kind: string, text: string, numeric: number, flag: boolean, slot: number): Prop { return { name: name, kind: kind, stringValue: text, numberValue: numeric, booleanValue: flag, actionSlot: slot, actionBindings: {} }; }\n")
-            .append("export function bridgeNode(component: string, structural: string, keyKind: string, keyNumber: number, keyString: string, props: Prop[], children: ViewNode[]): ViewNode { return { component: component, structural: structural, keyKind: keyKind, keyNumber: keyNumber, keyString: keyString, props: props, children: children }; }\n");
+            .append("export function bridgeProp(name: string, kind: string, text: string, numeric: number, flag: boolean, slot: number): core.Prop { return { name: name, kind: kind, stringValue: text, numberValue: numeric, booleanValue: flag, actionSlot: slot, actionBindings: {} }; }\n")
+            .append("export function bridgeNode(component: string, structural: string, keyKind: string, keyNumber: number, keyString: string, props: core.Prop[], children: core.ViewNode[]): core.ViewNode { return { component: component, structural: structural, keyKind: keyKind, keyNumber: keyNumber, keyString: keyString, props: props, children: children }; }\n");
         for (var entry : effectIds.entrySet()) {
             String name = entry.getKey();
             UiModel.Handler handler = program.effects().get(name);
@@ -151,61 +143,7 @@ final class UiDealGenerator {
             for (UiModel.Parameter parameter : view.parameters()) scope.put(parameter.name(), parameter.type().withName(simple(parameter.type().name())));
             if (!actionView(view)) appendForEachAccessors(augmentation, view.nodes(), scope);
         }
-        String flattened = flattenFramework(out.toString());
-        return new Output(flattened, augmentation.toString(), Map.copyOf(actions), Map.copyOf(actionIds), Map.copyOf(effectIds));
-    }
-
-    private String flattenFramework(String generatedSource) {
-        try {
-            StringBuilder source = new StringBuilder("import * as app from \"./").append(moduleName(program.dealSource())).append("\";\n\n");
-            nominalImports.forEach((alias, specifier) -> source.append("import * as ").append(alias).append(" from ").append(quote(specifier)).append(";\n"));
-            for (String module : List.of("core", "store", "actions", "effects", "interaction", "reconcile", "session")) {
-                String value = java.nio.file.Files.readString(frameworkRoot.resolve("ui/" + module + ".deal"));
-                value = rewriteFrameworkNames(value.replace("import * as core from \"./core\";\n\n", ""), true);
-                if (module.equals("store")) value = value.replace("function finish(", "function lifecycleFinish(").replace("function reject(", "function lifecycleReject(").replace("function dispose(", "function lifecycleDispose(");
-                if (module.equals("actions")) value = value.replace("function route(", "function actionRoute(");
-                source.append(value).append("\n");
-            }
-            String body = rewriteFrameworkNames(generatedSource.substring(generatedSource.indexOf('\n') + 1), false);
-            source.append(body);
-            return source.toString();
-        } catch (java.io.IOException failure) {
-            throw new IllegalStateException("Unable to load DEAL framework modules", failure);
-        }
-    }
-
-    /** Rewrite only lexical names, never text inside strings, templates or comments. */
-    private static String rewriteFrameworkNames(String source, boolean framework) {
-        var tokens = new deal.lexer.Lexer(source, "generated.deal").tokenize().tokens();
-        StringBuilder result = new StringBuilder();
-        int offset = 0;
-        for (int i = 0; i < tokens.size(); i++) {
-            var token = tokens.get(i);
-            if (!token.hasScalarOffsets()) continue;
-            int end = token.endScalarOffset();
-            String replacement = null;
-            if (framework && token.type() == deal.ast.TokenType.EXPORT) replacement = "";
-            if (token.type() == deal.ast.TokenType.IDENTIFIER && i + 2 < tokens.size()
-                    && tokens.get(i + 1).lexeme().equals(".")
-                    && tokens.get(i + 2).type() == deal.ast.TokenType.IDENTIFIER
-                    && (token.lexeme().equals("core") || !framework && List.of("store", "actions", "effects", "reconcile").contains(token.lexeme()))) {
-                String member = tokens.get(i + 2).lexeme();
-                replacement = switch (token.lexeme() + "." + member) {
-                    case "store.finish" -> "lifecycleFinish";
-                    case "store.reject" -> "lifecycleReject";
-                    case "store.dispose" -> "lifecycleDispose";
-                    case "actions.route" -> "actionRoute";
-                    default -> member;
-                };
-                end = tokens.get(i + 2).endScalarOffset();
-                i += 2;
-            }
-            if (replacement != null) {
-                result.append(source, offset, token.startScalarOffset()).append(replacement);
-                offset = end;
-            }
-        }
-        return result.append(source, offset, source.length()).toString();
+        return new Output(out.toString(), augmentation.toString(), Map.copyOf(actions), Map.copyOf(actionIds), Map.copyOf(effectIds));
     }
 
     private boolean actionView(UiModel.View view) { return view.parameters().stream().anyMatch(parameter -> parameter.type().name().equals("Action")); }
@@ -268,7 +206,7 @@ final class UiDealGenerator {
                         String data = captures.keySet().stream().map(name -> name + ": " + name).collect(java.util.stream.Collectors.joining(", "));
                         value = "core.boundActionProp(\"" + argument.getKey() + "\", " + slot + ", {" + data + "})";
                     } else {
-                        UiModel.TypeRef type = expressionType(argument.getValue(), scope);
+                        UiModel.TypeRef type = program.semantics().recordedType(argument.getValue(), scope, program.tokens());
                         if (type.undefined() || type.name().equals("undefined") || type.undefinedElements().contains(true))
                             throw new UiDiagnostic("UI2053", "Renderer props cannot encode undefined; prepare an explicit supported value in DEAL",
                                     argument.getValue().span().file(), argument.getValue().span().line(), argument.getValue().span().column());
@@ -315,14 +253,14 @@ final class UiDealGenerator {
                 out.append(pad).append(target).append("[").append(target).append(".length] = core.node(\"").append(call.name()).append("\", \"").append(structural).append("\", ").append(key).append(", ").append(props).append(", ").append(children).append(");\n");
             } else if (node instanceof UiModel.When when) {
                 out.append(pad).append("if (").append(expr(when.condition(), app)).append(") {\n");
-                emitNodes(out, when.thenNodes(), target, structural + "/then", key, app, indent + 1, flowScope(when.condition(), true, scope));
+                emitNodes(out, when.thenNodes(), target, structural + "/then", key, app, indent + 1, program.semantics().recordedBranch(when.condition(), true, scope, program.tokens()));
                 out.append(pad).append("} else {\n");
-                emitNodes(out, when.elseNodes(), target, structural + "/else", key, app, indent + 1, flowScope(when.condition(), false, scope));
+                emitNodes(out, when.elseNodes(), target, structural + "/else", key, app, indent + 1, program.semantics().recordedBranch(when.condition(), false, scope, program.tokens()));
                 out.append(pad).append("}\n");
             } else {
                 UiModel.ForEach each = (UiModel.ForEach) node;
                 out.append(pad).append("for (let ").append(each.item().name()).append(" of app.uiItems").append(iterationIds.get(each)).append("(").append(each.source().parts().get(0)).append(")) {\n");
-                UiModel.TypeRef keyType = expressionType(each.key(), UiSemanticContext.shadow(scope, each.item().name(), each.item().type()));
+                UiModel.TypeRef keyType = program.semantics().recordedType(each.key(), UiSemanticContext.shadow(scope, each.item().name(), each.item().type()), program.tokens());
                 String keyExpr = simple(keyType.name()).equals("number") ? "core.numberKey(" + expr(each.key(), app) + ")" : "core.stringKey(" + expr(each.key(), app) + ")";
                 Map<String, UiModel.TypeRef> nested = new LinkedHashMap<>(scope);
                 nested = UiSemanticContext.shadow(nested, each.item().name(), each.item().type());
@@ -371,8 +309,7 @@ final class UiDealGenerator {
             case "Record<string, unknown>", "Record<string, string>" -> "{}";
             default -> {
                 if (!active.add(type.name())) throw new UiDiagnostic("UI2053", "Synthetic event has a required recursive type", program.dealSource(), 1, 1);
-                UiModel.DealClass clazz = nominalClasses.get(type.name());
-                if (clazz == null) clazz = program.deal().classes().get(simple(type.name()));
+                UiModel.DealClass clazz = program.semantics().declaration(type);
                 if (clazz == null) throw new UiDiagnostic("UI2053", "Missing event nominal declaration", program.dealSource(), 1, 1);
                 List<String> fields = new ArrayList<>();
                 for (var field : clazz.fields().values()) {
@@ -499,12 +436,12 @@ final class UiDealGenerator {
                 expressionScope = localScope;
                 String source = expr(each.source(), "");
                 expressionScope = savedScope;
-                out.append("\nexport function uiItems").append(iterationIds.get(each)).append("(").append(root).append(": ").append(dealType(rootType.withName(simple(rootType.name())))).append("): ").append(dealType(expressionType(each.source(), scope))).append(" { return ").append(source).append("; }\n");
+                out.append("\nexport function uiItems").append(iterationIds.get(each)).append("(").append(root).append(": ").append(dealType(rootType.withName(simple(rootType.name())))).append("): ").append(dealType(program.semantics().recordedType(each.source(), scope, program.tokens()))).append(" { return ").append(source).append("; }\n");
                 Map<String, UiModel.TypeRef> nested = new LinkedHashMap<>(scope);
                 nested = UiSemanticContext.shadow(nested, each.item().name(), each.item().type());
                 appendForEachAccessors(out, each.children(), nested);
             } else if (node instanceof UiModel.Call call) appendForEachAccessors(out, forwardedViews.getOrDefault(call, call.children()), scope);
-            else if (node instanceof UiModel.When when) { appendForEachAccessors(out, when.thenNodes(), flowScope(when.condition(), true, scope)); appendForEachAccessors(out, when.elseNodes(), flowScope(when.condition(), false, scope)); }
+            else if (node instanceof UiModel.When when) { appendForEachAccessors(out, when.thenNodes(), program.semantics().recordedBranch(when.condition(), true, scope, program.tokens())); appendForEachAccessors(out, when.elseNodes(), program.semantics().recordedBranch(when.condition(), false, scope, program.tokens())); }
         }
     }
 
@@ -515,13 +452,6 @@ final class UiDealGenerator {
         return "action.nominal" + id;
     }
 
-    private UiModel.TypeRef expressionType(UiModel.Expr expression, Map<String, UiModel.TypeRef> scope) {
-        return program.semantics().type(expression, scope, program.tokens());
-    }
-
-    private Map<String, UiModel.TypeRef> flowScope(UiModel.Expr condition, boolean matching, Map<String, UiModel.TypeRef> scope) {
-        return program.semantics().branch(condition, matching, scope, program.tokens());
-    }
 
 
     private String tokenExpression(String name, String app) {
