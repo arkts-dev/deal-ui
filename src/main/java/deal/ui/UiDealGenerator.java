@@ -322,10 +322,10 @@ final class UiDealGenerator {
             } else {
                 UiModel.ForEach each = (UiModel.ForEach) node;
                 out.append(pad).append("for (let ").append(each.item().name()).append(" of app.uiItems").append(iterationIds.get(each)).append("(").append(each.source().parts().get(0)).append(")) {\n");
-                UiModel.TypeRef keyType = fieldType(each.item().type(), each.key());
+                UiModel.TypeRef keyType = expressionType(each.key(), UiSemanticContext.shadow(scope, each.item().name(), each.item().type()));
                 String keyExpr = simple(keyType.name()).equals("number") ? "core.numberKey(" + expr(each.key(), app) + ")" : "core.stringKey(" + expr(each.key(), app) + ")";
                 Map<String, UiModel.TypeRef> nested = new LinkedHashMap<>(scope);
-                nested = UiFlowScope.shadow(nested, each.item().name(), each.item().type());
+                nested = UiSemanticContext.shadow(nested, each.item().name(), each.item().type());
                 emitNodes(out, each.children(), target, structural + "/item\" + repeatedScope(" + key + ") + \"", keyExpr, app, indent + 1, nested);
                 out.append(pad).append("}\n");
             }
@@ -501,7 +501,7 @@ final class UiDealGenerator {
                 expressionScope = savedScope;
                 out.append("\nexport function uiItems").append(iterationIds.get(each)).append("(").append(root).append(": ").append(dealType(rootType.withName(simple(rootType.name())))).append("): ").append(dealType(expressionType(each.source(), scope))).append(" { return ").append(source).append("; }\n");
                 Map<String, UiModel.TypeRef> nested = new LinkedHashMap<>(scope);
-                nested = UiFlowScope.shadow(nested, each.item().name(), each.item().type());
+                nested = UiSemanticContext.shadow(nested, each.item().name(), each.item().type());
                 appendForEachAccessors(out, each.children(), nested);
             } else if (node instanceof UiModel.Call call) appendForEachAccessors(out, forwardedViews.getOrDefault(call, call.children()), scope);
             else if (node instanceof UiModel.When when) { appendForEachAccessors(out, when.thenNodes(), flowScope(when.condition(), true, scope)); appendForEachAccessors(out, when.elseNodes(), flowScope(when.condition(), false, scope)); }
@@ -516,53 +516,13 @@ final class UiDealGenerator {
     }
 
     private UiModel.TypeRef expressionType(UiModel.Expr expression, Map<String, UiModel.TypeRef> scope) {
-        if (expression instanceof UiModel.Literal literal) return new UiModel.TypeRef(literal.type(), false, false);
-        if (expression instanceof UiModel.PathExpr path) {
-            if (path.parts().get(0).equals("payload")) return new UiModel.TypeRef("string", false, false);
-            UiModel.Token token = program.tokens().get(String.join(".", path.parts()));
-            if (token != null) return token.type();
-            UiModel.TypeRef root = scope.get(path.parts().get(0));
-            if (root != null) {
-                for (int i = path.parts().size(); i > 0; i--) {
-                    var refined = scope.get(String.join(".", path.parts().subList(0, i)));
-                    if (refined != null) return pathType(refined, path.parts().subList(i, path.parts().size()));
-                }
-            }
-        }
-        if (expression instanceof UiModel.Has) return new UiModel.TypeRef("boolean", false, false);
-        if (expression instanceof UiModel.Unary unary) {
-            if (unary.operator().equals("!")) return new UiModel.TypeRef("boolean", false, false);
-            return expressionType(unary.operand(), scope);
-        }
-        if (expression instanceof UiModel.Binary binary) {
-            return switch (binary.operator()) {
-                case "&&", "||", "===", "!==", "<", "<=", ">", ">=" -> new UiModel.TypeRef("boolean", false, false);
-                case "+", "-", "*", "/" -> expressionType(binary.left(), scope);
-                default -> throw new IllegalStateException("Unknown UI expression operator " + binary.operator());
-            };
-        }
-        throw new IllegalStateException("Unknown UI expression type " + expression.getClass().getName());
+        return program.semantics().type(expression, scope, program.tokens());
     }
 
     private Map<String, UiModel.TypeRef> flowScope(UiModel.Expr condition, boolean matching, Map<String, UiModel.TypeRef> scope) {
-        return UiFlowScope.branch(condition, matching, scope, this::expressionType);
+        return program.semantics().branch(condition, matching, scope, program.tokens());
     }
 
-    private UiModel.TypeRef fieldType(UiModel.TypeRef root, UiModel.PathExpr path) { return pathType(root, path.parts().subList(1, path.parts().size())); }
-    private UiModel.TypeRef pathType(UiModel.TypeRef root, List<String> fields) {
-        UiModel.TypeRef current = root;
-        for (String field : fields) {
-            UiModel.TypeRef intrinsic = UiTypes.member(current, field);
-            if (intrinsic != null) { current = intrinsic; continue; }
-            var external = nominalClasses.get(current.name());
-            if (external != null) { var fieldDecl = external.fields().get(field); current = fieldDecl.optional() ? fieldDecl.type().withUndefined(true) : fieldDecl.type(); continue; }
-            var pack = program.packClasses().get(current.name());
-            UiModel.Field declaration = pack == null ? program.deal().classes().get(simple(current.name())).fields().get(field)
-                    : pack.fields().stream().filter(value -> value.name().equals(field)).findFirst().orElseThrow();
-            current = declaration.optional() ? declaration.type().withUndefined(true) : declaration.type();
-        }
-        return current;
-    }
 
     private String tokenExpression(String name, String app) {
         var token = program.tokens().get(name);

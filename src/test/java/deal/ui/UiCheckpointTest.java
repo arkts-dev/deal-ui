@@ -17,7 +17,7 @@ public final class UiCheckpointTest {
         pack += "export class IntProps { value:number; }\nexport component IntText(props:IntProps):View { capability \"renderer.test.number\"; }\n";
         Path packFile=stage.resolve("platform.dealui-pack");Files.writeString(packFile,pack);
         String app=Files.readString(src.resolve("app.deal")),view=Files.readString(fixtures.resolve("app.dealui"));
-        var generated=UiSourceGenerator.generate(src.resolve("app.dealui"),view,src.resolve("app.deal"),app,Map.of("./platform.dealui-pack",UiParser.parsePack(packFile,pack)),root);
+        var generated=UiSourceGenerator.generate(src.resolve("app.dealui"),view,src.resolve("app.deal"),app,Map.of("./platform.dealui-pack",UiParser.parsePack(packFile,pack)),root,Map.of("host/work","export function run(value:number):Promise<number>;"));
         Files.writeString(src.resolve("app.deal"),UiSourceGenerator.compilerSource(app)+generated.augmentation());
         Files.writeString(src.resolve("experience_entry.deal"),"import * as proof from \"./checkpoint\";\n"+generated.source()+"\nexport function proofInitial():proof.State{return proof.initial();}\nexport function proofVerify(s:proof.State):void{proof.verify(s);}\nexport function proofRecursive():proof.Node{return proof.recursive();}\n");
         Files.writeString(stage.resolve("work.d.deal"),"export function run(value:number):Promise<number>;");

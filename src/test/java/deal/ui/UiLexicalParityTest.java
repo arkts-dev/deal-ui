@@ -15,6 +15,12 @@ public final class UiLexicalParityTest {
             try { UiParser.parseViews(Path.of("bad.dealui"), "view V(): View {ui.Text(value: " + literal + ")}"); throw new AssertionError("Invalid literal accepted: " + literal); }
             catch (UiDiagnostic expected) { /* Core-invalid literal rejected. */ }
         }
+        for (String prefix : List.of("// @ui-root\r\n", "/* ignored // @ui-root */\r\n// @ui-root\r\n")) {
+            var module=UiParser.parseViews(Path.of("root.dealui"),prefix+"export view V(): View {ui.Text(value: '😀')}");
+            if(!module.views().getFirst().root())throw new AssertionError("Root directive lost");
+        }
+        var commented=UiParser.parseViews(Path.of("comment.dealui"),"/* // @ui-root */\nexport view V(): View {ui.Text(value: '// @ui-root')}");
+        if(commented.views().getFirst().root())throw new AssertionError("Comment/string became directive");
         System.out.println("UiLexicalParityTest: core literal forms accepted; malformed/raw-newline literals rejected");
     }
 }

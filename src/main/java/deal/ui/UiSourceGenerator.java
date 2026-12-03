@@ -10,7 +10,7 @@ public final class UiSourceGenerator {
 
     /** Remove framework directives only after checking, before core backend compilation. */
     public static String compilerSource(String source) {
-        return source.replaceAll("(?m)^(\\s*)// @(ui-(?:update|effect|effect-policy|effect-failure))(\\s*)$", "$1//  $2$3");
+        return DealUiDealSource.parserSource(source);
     }
 
     public static Result generate(Path viewPath, String viewSource, Path dealPath, String dealSource,
@@ -24,6 +24,7 @@ public final class UiSourceGenerator {
                                   Map<String, String> declarations) {
         var views = UiParser.parseViews(viewPath, viewSource);
         var checker = new UiChecker();
+        if (java.nio.file.Files.isRegularFile(frameworkRoot.resolve("ui/values.deal"))) checker.frameworkSources(frameworkRoot);
         checker.externalDeclarations(packs, declarations);
         UiModel.CheckedProgram checked;
         try { checked = checker.check(viewPath, views, dealPath, checker.parseDeal(dealPath, dealSource), packs); }

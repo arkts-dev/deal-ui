@@ -167,7 +167,7 @@ public final class UiModel {
                                  Map<String, PackClass> packClasses, Map<String, Token> tokens,
                                   DealModule deal, List<RenderNode> rootNodes, Map<String, Handler> updates,
                                   Map<String, Handler> effects, Map<String, Handler> effectPolicies,
-                                  Map<String, Handler> effectFailures, CheckedMetadata metadata) {
+                                  Map<String, Handler> effectFailures, CheckedMetadata metadata, UiSemanticContext semantics) {
         public CheckedProgram { views = immutable(views); components = immutable(components); packClasses = immutable(packClasses); tokens = immutable(tokens); rootNodes = List.copyOf(rootNodes); updates = immutable(updates); effects = immutable(effects); effectPolicies = immutable(effectPolicies); effectFailures = immutable(effectFailures); }
 
     }

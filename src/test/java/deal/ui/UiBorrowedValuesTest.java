@@ -31,6 +31,9 @@ public final class UiBorrowedValuesTest {
                 "for (let i: number = 0; i < 1; state.ns[0]++) { i++; }",
                 "let xs: number[]; xs = state.ns; for (let i = 0; i < 1; i++) xs[i] = 9;",
                 "let xs = state.flag ? state.ns : state.ns; xs[0] = 9;",
+                "let held: number[]=[]; try {held=state.ns; throw {name:\"X\",message:\"x\"};} catch(e) {held[0]=9;}",
+                "let clean=(xs:number[]):void=>{xs[0]=9;}; clean(state.ns);",
+                "let held:number[]=[]; while(state.flag) {if(state.flag) {held=state.ns; break;} held=[];} held[0]=9;",
                 "let n = state.flag ? (state.ns[0] = 9) : 0;",
                 "let xs = state.flag ? state.xs : []; xs[0].n = 99;",
                 "let get = (): Item[] => state.xs; let xs = get(); xs[0].n = 99;",
@@ -47,6 +50,8 @@ public final class UiBorrowedValuesTest {
                 "let keys = Object.keys(state.table); keys[0] = \"local\";",
                 "let json = JSON.stringify(state.table);", "let text = String(state.ns.length);",
                 "let xs = state.ns.slice(); xs[0] = 9;",
+                "let held:number[]=[]; if(state.flag) {held=state.ns; return state;} held[0]=9;",
+                "let held:number[]=[]; try {held=[]; throw {name:\"X\",message:\"x\"};} catch(e) {held[0]=9;}",
                 "let xs: number[]; xs = []; for (let i = 0; i < 3; i++) xs.push(i);",
                 "const ready = typeof state.raw === \"number\"; if (ready) { let n: number = state.raw; }",
                 "let xs: Item[] = []; xs.push({n: 1}); xs.pop(); xs.splice(0, 1);",
@@ -56,6 +61,10 @@ public final class UiBorrowedValuesTest {
                 + "// @ui-update\nexport function update(state: State, action: Go): State { let xs = alias(state); xs[0].n = 99; return state; }";
         try { new UiChecker().parseDeal(Path.of("helper.deal"), helper); throw new AssertionError("helper alias escaped"); }
         catch (UiDiagnostic error) { if (!error.code().equals("UI2050")) throw error; checks++; }
+
+        String shadowed=PREFIX+"function clean(xs:number[]):void {}\n// @ui-update\nexport function update(state:State,action:Go):State {let clean=(xs:number[]):void=>{xs[0]=9;}; clean(state.ns); return state;}";
+        try { new UiChecker().parseDeal(Path.of("shadowed.deal"),shadowed); throw new AssertionError("shadowed mutation admitted"); }
+        catch(UiDiagnostic error) { if(!error.code().equals("UI2050")) throw error; checks++; }
 
         // Compile and execute the safe reads against actual core DEAL, not just the UI analyzer.
         String body = "let finite = Number.isFinite(state.raw); let nan = Number.isNaN(state.raw); "

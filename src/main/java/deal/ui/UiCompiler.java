@@ -67,6 +67,7 @@ public final class UiCompiler {
         }
         if (deal == null) throw new IOException("Root view must import its application DEAL module");
         UiChecker checker = new UiChecker();
+        checker.frameworkSources(frameworkRoot);
         String dealSource = Files.readString(deal);
         UiModel.DealModule dealModule = checker.parseDeal(deal, dealSource);
         UiModel.CheckedProgram checked;

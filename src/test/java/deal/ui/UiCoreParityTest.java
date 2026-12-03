@@ -28,8 +28,10 @@ public final class UiCoreParityTest {
         expect("UI2004", () -> check("class State {}", "ui.Data(value: 0)", "number", ""));
         expect("UI2004", () -> check("class Hidden {} export class State {a: Hidden;}", "H(v: state.a)", "number", "view H(v: app.Hidden): View {ui.Data(value: 0)}"));
         expect("UI2031", () -> check("export class State {} export class Go {}", "H(v: 1, a: action app.Go {})", "number", "view H(v: unknown, a: Action): View {ui.Data(value: v)}"));
-        for (String invalid : new String[]{"Bogus", "void", "never", "() => Bogus"})
+        for (String invalid : new String[]{"Bogus", "() => Bogus"})
             expect("UI2025", () -> check("export class State {}", "ui.Data(value: 0)", invalid, ""));
+        for (String invalid : new String[]{"void", "never", "(x: number, x: number) => number"})
+            expect("UI1007", () -> check("export class State {}", "ui.Data(value: 0)", invalid, ""));
         expect("UI1007", () -> check("export class State {}", "ui.Data(value: 0)", "() => (void | null)", ""));
         expect("UI1007", () -> check("export class State {}", "ui.Data(value: 0)", "(v: void) => number", ""));
         expect("UI1007", () -> check("export class State {x: number | null | null;}", "ui.Data(value: 0)", "number", ""));

@@ -440,82 +440,65 @@ public final class UiParser {
     private <V> void duplicate(Map<String, V> map, String name, V value) { if (map.putIfAbsent(name, value) != null) fail("UI1010", "Duplicate declaration '" + name + "'", previous()); }
 
     private static List<T> lex(String source) {
-        List<T> result = new ArrayList<>();
         var core = new deal.lexer.Lexer(source, "<source>").tokenize();
-        var literals = new java.util.HashMap<Integer, deal.lexer.Token>();
-        for (var token : core.tokens()) if (token.type() == deal.ast.TokenType.STRING_LITERAL || token.type() == deal.ast.TokenType.NUMBER_LITERAL)
-            literals.put(token.startScalarOffset(), token);
-        int i = 0, line = 1, column = 1;
-        while (i < source.length()) {
-            char c = source.charAt(i);
-            if (Character.isWhitespace(c)) { if (c == '\n') { line++; column = 1; } else column++; i++; continue; }
-            if (c == '/' && i + 1 < source.length() && source.charAt(i + 1) == '/') {
-                int start = i, startColumn = column;
-                while (i < source.length() && source.charAt(i) != '\n') { i++; column++; }
-                String comment = source.substring(start, i).trim();
-                if (comment.equals("// @ui-root")) result.add(new T(K.ID, "@ui-root", line, startColumn, line, column - 1));
-                continue;
+        // Core comments are intentionally metadata-free. Discover the UI-only
+        // root marker in token gaps; never interpret strings/templates as comments.
+        var selected = new java.util.TreeMap<Integer,T>();
+        var cursor = new deal.source.ScalarSourceCursor(source);
+        for (var token : core.tokens()) {
+            int start=token.startScalarOffset();
+            String gap=source.substring(cursor.index(),start);
+            var marker=java.util.regex.Pattern.compile("/\\*[\\s\\S]*?\\*/|//[^\\r\\n]*").matcher(gap);
+            while(marker.find()) {
+                if(!marker.group().trim().equals("// @ui-root"))continue;
+                int offset=cursor.index()+marker.start();
+                var position=new deal.source.ScalarSourceCursor(source);
+                while(position.index()<offset)position.advance();
+                selected.put(offset,new T(K.ID,"@ui-root",position.line(),position.column(),position.line(),position.column()+marker.end()-marker.start()-1));
             }
-            if (c == '/' && i + 1 < source.length() && source.charAt(i + 1) == '*') {
-                i += 2; column += 2;
-                boolean closed = false;
-                while (i < source.length()) { if (i + 1 < source.length() && source.charAt(i) == '*' && source.charAt(i + 1) == '/') { i += 2; column += 2; closed = true; break; } if (source.charAt(i) == '\n') { line++; column = 1; i++; } else { i++; column++; } }
-                if (!closed) throw new UiDiagnostic("UI1011", "Unterminated comment", Path.of("<source>"), line, column);
-                continue;
-            }
-            int startLine = line, startColumn = column;
-            if (Character.isLetter(c) || c == '_') {
-                int start = i++;
-                column++;
-                while (i < source.length() && (Character.isLetterOrDigit(source.charAt(i)) || source.charAt(i) == '_')) { i++; column++; }
-                result.add(new T(K.ID, source.substring(start, i), startLine, startColumn, line, column - 1));
-                continue;
-            }
-            if (Character.isDigit(c) || c == '.' && i + 1 < source.length() && Character.isDigit(source.charAt(i + 1)) || c == '\'' || c == '"') {
-                var literal = literals.get(i);
-                if (literal == null) throw new UiDiagnostic("UI1012", "Invalid core literal", Path.of("<source>"), line, column);
-                for (var diagnostic : core.diagnostics()) if (diagnostic.severity().equals("error") && diagnostic.range() != null
-                        && diagnostic.range().startScalarOffset() >= i && diagnostic.range().startScalarOffset() < literal.endScalarOffset())
-                    throw new UiDiagnostic(literal.type() == deal.ast.TokenType.NUMBER_LITERAL ? "UI1006" : "UI1012", diagnostic.message(), Path.of("<source>"), line, column);
-                boolean string = literal.type() == deal.ast.TokenType.STRING_LITERAL;
-                String value = literal.lexeme();
-                if (string) value = deal.lexer.TemplateScanner.decodeText(value.substring(1, value.length() - 1));
+            while(cursor.index()<start)cursor.advance();
+            int line=cursor.line(),column=cursor.column();
+            while(cursor.index()<token.endScalarOffset())cursor.advance();
+            K kind=switch(token.type()) {
+                case STRING_LITERAL -> K.STRING;
+                case NUMBER_LITERAL -> K.NUMBER;
+                case TEMPLATE_LITERAL -> K.TEMPLATE;
+                case EOF -> K.EOF;
+                default -> Character.isJavaIdentifierStart(token.lexeme().charAt(0)) ? K.ID : K.SYMBOL;
+            };
+            String value=token.lexeme();
+            if(kind==K.STRING||kind==K.NUMBER) {
+                for(var diagnostic:core.diagnostics()) if(diagnostic.severity().equals("error") && diagnostic.range().startScalarOffset()>=start && diagnostic.range().startScalarOffset()<token.endScalarOffset())
+                    throw new UiDiagnostic(kind==K.NUMBER?"UI1006":"UI1012",diagnostic.message(),Path.of("<source>"),line,column);
+                String literalSource="function uiLiteral(): unknown { return "+token.lexeme()+"; }";
+                var parsed=new deal.parser.Parser(new deal.lexer.Lexer(literalSource,"ui-literal").tokenize().tokens(),"ui-literal").parse();
+                var function=(deal.ast.FunctionDeclaration)parsed.program().statements().getFirst();
+                var literal=(deal.ast.LiteralExpr)((deal.ast.ReturnStatement)function.body().statements().getFirst()).expr().orElseThrow();
+                if(literal.value() instanceof deal.ast.LiteralValue.StringLiteral string)value=string.value();
                 else {
-                    String spelling = value.replace("_", "");
-                    int radix = spelling.matches("0[xX].*") ? 16 : spelling.matches("0[bB].*") ? 2 : spelling.matches("0[oO].*") ? 8 : 0;
-                    double number = radix == 0 ? Double.parseDouble(spelling) : new java.math.BigInteger(spelling.substring(2), radix).doubleValue();
-                    if (!Double.isFinite(number)) throw new UiDiagnostic("UI1006", "Numeric literal must be finite", Path.of("<source>"), line, column);
-                    value = Double.toString(number);
+                    double number=((deal.ast.LiteralValue.NumberLiteral)literal.value()).value();
+                    if(!Double.isFinite(number))throw new UiDiagnostic("UI1006","Numeric literal must be finite",Path.of("<source>"),line,column);
+                    value=Double.toString(number);
                 }
-                int end = literal.endScalarOffset();
-                while (i < end) { char unit = source.charAt(i++); if (unit == '\n') { line++; column = 1; } else column++; }
-                result.add(new T(string ? K.STRING : K.NUMBER, value, startLine, startColumn, line, column - 1));
-                continue;
             }
-            if (c == '`') {
-                int start = i++; column++;
-                boolean closed = false;
-                while (i < source.length()) {
-                    char d = source.charAt(i++);
-                    if (d == '\n') { line++; column = 1; } else column++;
-                    if (d == '`') { closed = true; break; }
-                    if (d == '\\' && i < source.length()) { if (source.charAt(i++) == '\n') { line++; column = 1; } else column++; }
-                }
-                if (!closed) throw new UiDiagnostic("UI1024", "Unterminated template literal; templates are not view expressions", Path.of("<source>"), startLine, startColumn);
-                result.add(new T(K.TEMPLATE, source.substring(start, i), startLine, startColumn, line, column - 1));
-                continue;
-            }
-            String op = null;
-            for (String candidate : List.of(">>>=", "===", "!==", "**=", "&&=", "||=", "??=", "<<=", ">>=", ">>>", "=>", "==", "!=", "??", "?.", "**", "<<", ">>", "||", "&&", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "++", "--")) {
-                if (source.startsWith(candidate, i)) { op = candidate; break; }
-            }
-            if (op != null) {
-                result.add(new T(K.SYMBOL, op, startLine, startColumn, line, startColumn + op.length() - 1)); i += op.length(); column += op.length(); continue;
-            }
-            if ("{}()[]:,.?;=+-*/!<>|%&^~".indexOf(c) >= 0) { result.add(new T(K.SYMBOL, Character.toString(c), startLine, startColumn, line, column)); i++; column++; continue; }
-            throw new UiDiagnostic("UI1013", "Unexpected character '" + c + "'", Path.of("<source>"), line, column);
+            selected.put(start,new T(kind,value,line,column,cursor.line(),Math.max(1,cursor.column()-1)));
         }
-        result.add(new T(K.EOF, "", line, column, line, column));
+        for(var diagnostic:core.diagnostics()) if(diagnostic.code().equals("E1004")||diagnostic.code().equals("E1003")||diagnostic.code().equals("E1052"))
+            throw new UiDiagnostic(diagnostic.code().equals("E1004")?"UI1011":"UI1012",diagnostic.message(),Path.of("<source>"),diagnostic.range().startLine(),diagnostic.range().startColumn());
+        // DEAL separates shift spellings because they are outside its grammar.
+        // Coalesce only these adjacent punctuation tokens for UI rejection ranges.
+        var result=new ArrayList<T>();
+        for(var token:selected.values()) {
+            if(!result.isEmpty()) {
+                var previous=result.getLast();
+                String spelling=previous.text()+token.text();
+                if(previous.endLine()==token.line() && previous.endColumn()+1==token.column() && List.of("<<",">>",">>>").contains(spelling)) {
+                    result.set(result.size()-1,new T(K.SYMBOL,spelling,previous.line(),previous.column(),token.endLine(),token.endColumn()));
+                    continue;
+                }
+            }
+            result.add(token);
+        }
         return List.copyOf(result);
     }
 

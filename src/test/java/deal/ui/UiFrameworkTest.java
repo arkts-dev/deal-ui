@@ -479,7 +479,7 @@ public final class UiFrameworkTest {
             "export function toggleDetails(state: GalleryState, action: ToggleDetails): GalleryState { state.items[0].title = \"changed\"; return state; }"));
         expect("UI2050", source(root), original.replace(originalUpdate,
             "export function toggleDetails(state: GalleryState, action: ToggleDetails): GalleryState { let item: Item = state.items[0]; item.title = \"changed\"; return state; }"));
-        expect("UI2051", source(root), original.replace("// @ui-update\n" + originalUpdate,
+        expect("UI2050", source(root), original.replace("// @ui-update\n" + originalUpdate,
             "function mutate(item: Item): null { item.title = \"changed\"; return null; }\n" +
             "// @ui-update\nexport function toggleDetails(state: GalleryState, action: ToggleDetails): GalleryState { mutate(state.items[0]); return state; }"));
         expect("UI2050", source(root), original.replace(originalUpdate,
@@ -491,7 +491,7 @@ public final class UiFrameworkTest {
         // A typed Record remains a mutable reference at a borrowed handler boundary.
         String recordHelper = "function mutateLabels(labels: Record<string, string>): void { labels.title = \"changed\"; }\n";
         String recordState = original.replace("  items: Item[] ;", "  items: Item[] ;\n  labels?: Record<string, string>;");
-        expect("UI2051", source(root), recordState.replace("// @ui-update\n" + originalUpdate,
+        expect("UI2050", source(root), recordState.replace("// @ui-update\n" + originalUpdate,
             recordHelper + "// @ui-update\nexport function toggleDetails(state: GalleryState, action: ToggleDetails): GalleryState { mutateLabels(state.labels as Record<string, string>); return state; }"));
         expectValid(root, source(root), original.replace(originalUpdate,
             "export function toggleDetails(state: GalleryState, action: ToggleDetails): GalleryState { let labels: Record<string, string> = {}; labels.title = state.title; return state; }"), pack(root), "fresh string records remain writable");
@@ -504,7 +504,7 @@ public final class UiFrameworkTest {
         expectValid(root, source(root), inspectArrays.replace("Array.isArray(state.items)", "Array.isArray(state.items as readonly unknown[])"), pack(root), "Array.isArray preserves readonly borrowed views");
         expectValid(root, source(root), inspectArrays.replace("return { title: state.title", "let flags: boolean[] = [array]; flags[0] = false; return { title: state.title"), pack(root), "Array.isArray returns a fresh scalar, not a borrowed alias");
         expect("UI2050", source(root), inspectArrays.replace("let array: boolean = Array.isArray(state.items);", "let array: boolean = Array.isArray(state.items); state.items[0].title = \"changed\";"));
-        expect("UI2051", source(root), inspectArrays.replace("// @ui-update\nexport function toggleDetails", "function inspectAndMutate(items: Item[]): Item[] { items[0].title = \"changed\"; return items; }\n// @ui-update\nexport function toggleDetails").replace("Array.isArray(state.items)", "Array.isArray(inspectAndMutate(state.items))"));
+        expect("UI2050", source(root), inspectArrays.replace("// @ui-update\nexport function toggleDetails", "function inspectAndMutate(items: Item[]): Item[] { items[0].title = \"changed\"; return items; }\n// @ui-update\nexport function toggleDetails").replace("Array.isArray(state.items)", "Array.isArray(inspectAndMutate(state.items))"));
 
         String freshLocal = original.replace(originalUpdate,
             "export function toggleDetails(state: GalleryState, action: ToggleDetails): GalleryState { " +
@@ -564,7 +564,7 @@ public final class UiFrameworkTest {
         String logic = "export class Item { id: number ; title: string ; }\n" +
             "export class State { items: Item[] ; active: boolean ; }\n" +
             "export class Select { id: number ; }\n" +
-            "export function initialState(): State { return {}; }\n" +
+            "export function initialState(): State { return {items: [], active: false}; }\n" +
             "// @ui-update\nexport function select(state: State, action: Select): State { return state; }\n" +
             "export function main(): void { return; }\n";
         String uiPack = "export class Empty {}\n" +
@@ -661,7 +661,7 @@ public final class UiFrameworkTest {
         Files.writeString(missing, "import * as absent from \"./absent\";\nexport class State { value: number ; }\nexport function initialState(): State { return {value: 0}; }\nexport function main(): void { return; }\n");
         Files.writeString(application.resolve("missing.dealui"), "import * as app from \"./missing\";\nimport * as ui from \"./pack.dealui-pack\";\n// @ui-root\nexport view Missing(state: app.State): View { ui.Text(value: \"missing\") }\n");
         try { compiler.compile(application.resolve("missing.dealui"), outputs.resolve("missing-output")); throw new AssertionError("Expected missing dependency failure"); }
-        catch (java.io.IOException failure) { check(failure.getMessage().contains("Missing relative DEAL dependency './absent'") && failure.getMessage().contains("missing.deal"), "missing dependencies report importer and specifier"); }
+        catch (UiDiagnostic failure) { check(failure.code().equals("E2003") && failure.getMessage().contains("./absent") && failure.file().toString().contains("missing.deal"), "core missing dependency diagnostics retain importer and specifier"); }
         expectInvalidImport(compiler, application, outputs, "std/../console", "Unsupported bare DEAL dependency 'std/../console'");
         expectInvalidImport(compiler, application, outputs, "std/coroutine", "Unsupported bare DEAL dependency 'std/coroutine'");
         expectInvalidImport(compiler, application, outputs, "std/string/", "Unsupported bare DEAL dependency 'std/string/'");
@@ -676,7 +676,7 @@ public final class UiFrameworkTest {
         Path view = application.resolve(name + ".dealui");
         Files.writeString(view, "import * as app from \"./" + name + "\";\nimport * as ui from \"./pack.dealui-pack\";\n// @ui-root\nexport view Invalid(state: app.State): View { ui.Text(value: \"invalid\") }\n");
         try { compiler.compile(view, outputs.resolve(name)); throw new AssertionError("Expected invalid import failure"); }
-        catch (java.io.IOException failure) { check(failure.getMessage().contains(expected) && failure.getMessage().contains(name + ".deal"), "unsupported bare imports report importer and specifier"); }
+        catch (UiDiagnostic failure) { check(failure.code().equals("E2003") && failure.getMessage().contains(specifier) && failure.file().toString().contains(name + ".deal"), "core missing bare imports report importer and specifier"); }
     }
 
     private static void expectDependencyEscape(UiCompiler compiler, Path view, Path output, String detail) throws Exception {

@@ -18,6 +18,8 @@ runtime-js/session.js coordinates mounted-root drain/effects using compiler-issu
 ./bin/deal-ui build examples/museum/gallery.dealui --renderer portable
 ```
 
+DEAL logic is checked as a supplied-source closure by the core compiler. Handler immutability uses core memory-effect summaries (unknowns reject); view operators, member types, nominal provider identities and branch refinements use checked core fragments. UI retains declarative grammar, packs, action construction and boundary policy. The UI lexer projects core tokens and decoded literals rather than scanning a second DEAL dialect.
+
 The CLI and build scripts default to the sibling `../deal` compiler checkout, independent of the calling directory. Set DEAL_FS_ROOT to another matched compiler checkout. Outputs/evidence stay under build/ or private command directories. Examples cover gallery composition, payloads, keyed lists, forms, navigation, async policies, optimism, virtualization and overlays using local state.
 
 ## Diagnostics

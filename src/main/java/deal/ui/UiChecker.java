@@ -17,11 +17,7 @@ import deal.ast.QualifiedType;
 import deal.ast.ReturnStatement;
 import deal.ast.StatementNode;
 import deal.ast.TypeNode;
-import deal.diagnostics.CompilerDiagnostic;
-import deal.lexer.LexResult;
 import deal.lexer.Lexer;
-import deal.module.ModuleShapeValidator;
-import deal.parser.ParseResult;
 import deal.parser.Parser;
 
 import java.nio.file.Path;
@@ -36,8 +32,18 @@ public final class UiChecker {
     private List<UiDiagnostic> collectedDiagnostics;
     private final Map<String, String> consumedSources = new LinkedHashMap<>();
     private final Map<String, String> typeNames = new LinkedHashMap<>();
+    private final Map<String, String> declarations = new LinkedHashMap<>();
+    private deal.amend.SourceSnapshot checkedSource;
+    private UiSemanticContext semantics;
     private final Map<String, UiModel.DealClass> externalClasses = new LinkedHashMap<>();
+    void frameworkSources(Path root) {
+        try {
+            declarations.put("ui/values.deal", java.nio.file.Files.readString(root.resolve("ui/values.deal")));
+            declarations.put("host/storage.d.deal", java.nio.file.Files.readString(root.resolve("ui/host/storage.d.deal")));
+        } catch (java.io.IOException failure) { throw new IllegalArgumentException("Missing framework sources", failure); }
+    }
     void externalDeclarations(Map<String, UiModel.PackModule> packs, Map<String, String> declarations) {
+        this.declarations.putAll(declarations);
         for (var pack : UiNominals.packs(packs).values()) for (var imported : pack.imports()) {
             String source = declarations.get(imported.specifier());
             if (source == null) continue;
@@ -72,16 +78,11 @@ public final class UiChecker {
     }
     public UiModel.DealModule parseDeal(Path file, String source) {
         consumedSources.put(file.toString(), source);
-        LexResult lexed = new Lexer(DealUiDealSource.parserSource(source), file.toString()).tokenize();
-        ParseResult parsed = new Parser(lexed.tokens(), file.toString()).parse();
-        var diagnostics = new ArrayList<CompilerDiagnostic>(lexed.diagnostics());
-        diagnostics.addAll(parsed.diagnostics());
-        if (diagnostics.stream().noneMatch(d -> d.severity().equals("error")))
-            diagnostics.addAll(ModuleShapeValidator.validate(parsed.program(), file.toString(), false));
-        if (diagnostics.stream().anyMatch(d -> d.severity().equals("error")))
-            throw UiDiagnostic.compilerBatch(diagnostics, file, source);
-        var module = dealModule(parsed.program(), file, source);
-        for (StatementNode statement : parsed.program().statements()) if (statement instanceof deal.ast.ImportDeclaration imported && imported.modulePath().startsWith(".")) {
+        var snapshot = UiCheckedSource.check(file, source, declarations, consumedSources);
+        var program = snapshot.modules().get(file.toAbsolutePath().normalize().toString()).ast();
+        var module = dealModule(program, file, source);
+        UiCheckedSource.handlers(snapshot, file.toAbsolutePath().normalize().toString(), module.handlers());
+        for (StatementNode statement : program.statements()) if (statement instanceof deal.ast.ImportDeclaration imported && imported.modulePath().startsWith(".")) {
             Path dependency = file.toAbsolutePath().getParent().resolve(imported.modulePath()).normalize();
             if (!java.nio.file.Files.isRegularFile(dependency)) dependency = Path.of(dependency + ".deal");
             if (java.nio.file.Files.isRegularFile(dependency) && !consumedSources.containsKey(dependency.toString())) {
@@ -89,6 +90,7 @@ public final class UiChecker {
                 catch (java.io.IOException failure) { throw new IllegalArgumentException("Cannot read imported DEAL declaration", failure); }
             }
         }
+        checkedSource = snapshot;
         return new UiModel.DealModule(module.classes(), module.functions(), module.handlers(), module.source(), module.imports(), externalClasses);
     }
 
@@ -174,6 +176,7 @@ public final class UiChecker {
             pack.tokens().forEach((name, value) -> tokens.put(imported.alias() + "." + name,
                     new UiModel.Token(value.name(), qualifyPackType(value.type(), imported.alias(), pack), value.value(), value.span())));
         }
+        semantics = new UiSemanticContext(checkedSource, dealFile, typeNames, packClasses, deal);
         validatePackTypes(packClasses, tokens, deal);
         validatePack(components, packClasses, tokens);
 
@@ -246,7 +249,7 @@ public final class UiChecker {
             reachableActions.stream().sorted().toList(), completionActions.stream().sorted().toList(),
             usedComponents.stream().sorted().toList(), capabilities, packVersions, packDigests);
         return new UiModel.CheckedProgram(viewFile, dealFile, root.name(), stateType, views, components,
-            packClasses, tokens, deal, nodes, updates, effects, effectPolicies, effectFailures, metadata);
+            packClasses, tokens, deal, nodes, updates, effects, effectPolicies, effectFailures, metadata, semantics);
     }
 
     private Set<String> effectCompletion(Map<String, UiModel.Handler> effects) {
@@ -384,8 +387,8 @@ public final class UiChecker {
             } else if (node instanceof UiModel.When when) {
                 requireType(type(when.condition(), scope, deal, packClasses, tokens, aliases, actions, null), "boolean", when.condition().span());
                 result.add(new UiModel.RenderWhen(when.condition(),
-                    lower(when.thenNodes(), nodeIdentity + "/then", UiFlowScope.branch(when.condition(), true, scope, (path, flow) -> pathType(path, flow, deal, packClasses, tokens)), views, components, packClasses, tokens, deal, aliases, actions, viewStack),
-                    lower(when.elseNodes(), nodeIdentity + "/else", UiFlowScope.branch(when.condition(), false, scope, (path, flow) -> pathType(path, flow, deal, packClasses, tokens)), views, components, packClasses, tokens, deal, aliases, actions, viewStack),
+                    lower(when.thenNodes(), nodeIdentity + "/then", semantics.branch(when.condition(), true, scope, tokens), views, components, packClasses, tokens, deal, aliases, actions, viewStack),
+                    lower(when.elseNodes(), nodeIdentity + "/else", semantics.branch(when.condition(), false, scope, tokens), views, components, packClasses, tokens, deal, aliases, actions, viewStack),
                     nodeIdentity, when.span()));
             } else {
                 UiModel.ForEach each = (UiModel.ForEach) node;
@@ -394,7 +397,7 @@ public final class UiChecker {
                         || !array.elementType().readonlyLayers().equals(each.item().type().readonlyLayers()))
                     throw mismatch("UI2014", "ForEach requires an exact nonnullable item array", each.source().span(),
                             typeText(each.item().type().arrayOf(false)), typeText(array));
-                Map<String, UiModel.TypeRef> nested = UiFlowScope.shadow(scope, each.item().name(), each.item().type());
+                Map<String, UiModel.TypeRef> nested = UiSemanticContext.shadow(scope, each.item().name(), each.item().type());
                 UiModel.TypeRef key = type(each.key(), nested, deal, packClasses, tokens, aliases, actions, null);
                 if (key.nullish() || key.array() || !key.name().equals("number") && !key.name().equals("string")) {
                     throw new UiDiagnostic(
@@ -439,19 +442,13 @@ public final class UiChecker {
                                  UiModel.DealModule deal, Map<String, UiModel.PackClass> packClasses,
                                  Map<String, UiModel.Token> tokens,
                                  Map<String, String> aliases, Set<String> actions, UiModel.Event event) {
-        if (expression instanceof UiModel.Literal literal) return new UiModel.TypeRef(literal.type(), literal.value() == null, false);
+        if (expression instanceof UiModel.Literal literal) return new UiModel.TypeRef(literal.type(), false, false);
         if (expression instanceof UiModel.PathExpr path) return pathType(path, scope, deal, packClasses, tokens);
         if (expression instanceof UiModel.Has has) {
             pathType(has.path(), scope, deal, packClasses, tokens);
             List<String> parts = has.path().parts();
             if (parts.size() < 2) error("UI2017", "has requires an optional final field, not a parameter", has.span());
-            UiModel.TypeRef owner = pathType(new UiModel.PathExpr(parts.subList(0, parts.size() - 1), has.path().span()), scope, deal, packClasses, tokens);
-            UiModel.DealClass clazz = deal.classes().get(typeNames.getOrDefault(owner.name(), owner.name()));
-            UiModel.PackClass packClass = clazz == null ? uniquePackClass(owner.name(), packClasses, has.span()) : null;
-            String fieldName = parts.getLast();
-            UiModel.Field field = clazz != null ? clazz.fields().get(fieldName) : packClass == null ? null
-                    : packClass.fields().stream().filter(value -> value.name().equals(fieldName)).findFirst().orElse(null);
-            if (!owner.name().startsWith("Record<") && (field == null || !field.optional())) error("UI2017", "has requires an optional final field", has.span());
+            if (!semantics.optionalField(has.path(), scope, tokens)) error("UI2017", "has requires an optional final field", has.span());
             return primitive("boolean");
         }
         if (expression instanceof UiModel.Action action) {
@@ -470,38 +467,7 @@ public final class UiChecker {
             actions.add(name);
             return primitive("Action");
         }
-        if (expression instanceof UiModel.Unary unary) {
-            UiModel.TypeRef operand = type(unary.operand(), scope, deal, packClasses, tokens, aliases, actions, event);
-            requireType(operand, unary.operator().equals("!") ? "boolean" : "number", unary.operand().span());
-            return operand;
-        }
-        UiModel.Binary binary = (UiModel.Binary) expression;
-        UiModel.TypeRef left = type(binary.left(), scope, deal, packClasses, tokens, aliases, actions, event);
-        var rightScope = binary.operator().equals("&&") || binary.operator().equals("||")
-                ? UiFlowScope.branch(binary.left(), binary.operator().equals("&&"), scope, (path, flow) -> pathType(path, flow, deal, packClasses, tokens)) : scope;
-        UiModel.TypeRef right = type(binary.right(), rightScope, deal, packClasses, tokens, aliases, actions, event);
-        return switch (binary.operator()) {
-            case "&&", "||" -> { requireType(left, "boolean", binary.left().span()); requireType(right, "boolean", binary.right().span()); yield primitive("boolean"); }
-            case "===", "!==" -> {
-                if (!sameElementType(left, right) || !left.readonlyLayers().equals(right.readonlyLayers())) {
-                    if (!singletonComparison(left, right) && !singletonComparison(right, left)) typeMismatch(binary, left, right);
-                }
-                yield primitive("boolean");
-            }
-            case "<", "<=", ">", ">=" -> {
-                if (!(left.equals(primitive("number")) && right.equals(primitive("number")))
-                        && !(left.equals(primitive("string")) && right.equals(primitive("string")))) typeMismatch(binary, left, right);
-                yield primitive("boolean");
-            }
-            case "+", "-", "*", "/" -> {
-                if (binary.operator().equals("+") && left.equals(primitive("string")) && right.equals(primitive("string"))) yield left;
-                if (binary.operator().equals("+") && !sameName(left.name(), right.name())) typeMismatch(binary, left, right);
-                requireType(left, "number", binary.left().span());
-                requireType(right, "number", binary.right().span());
-                yield primitive("number");
-            }
-            default -> throw new IllegalStateException(binary.operator());
-        };
+        return semantics.type(expression, scope, tokens);
     }
 
     private UiModel.TypeRef pathType(UiModel.PathExpr path, Map<String, UiModel.TypeRef> scope,
@@ -525,36 +491,12 @@ public final class UiChecker {
                 throw new UiDiagnostic("UI2023", "Arrays expose only length in view paths; use ForEach for elements",
                         path.span().file(), path.span().line(), path.span().column(), "array length or ForEach collection path", joined);
             }
-            UiModel.TypeRef intrinsic = UiTypes.member(current, fieldName);
-            if (intrinsic != null) { current = intrinsic; continue; }
-            UiModel.DealClass clazz = externalClasses.get(current.name());
-            if (clazz == null) clazz = deal.classes().get(typeNames.getOrDefault(current.name(), current.name()));
-            UiModel.PackClass packClass = clazz == null ? uniquePackClass(current.name(), packClasses, path.span()) : null;
-            if (clazz == null && packClass == null) throw new UiDiagnostic(
-                    "UI2023", "Path traverses a value that has no declared fields",
-                    path.span().file(), path.span().line(), path.span().column(),
-                    "declared nominal field path", joined);
-            UiModel.Field field = clazz != null
-                ? clazz.fields().get(fieldName)
-                : packClass.fields().stream().filter(value -> value.name().equals(fieldName)).findFirst().orElse(null);
-            if (field == null) throw new UiDiagnostic("UI2024", "Unknown field '" + fieldName + "'",
-                    path.span().file(), path.span().line(), path.span().column(),
-                    (clazz != null ? clazz.fields().keySet().stream() : packClass.fields().stream().map(UiModel.Field::name))
-                            .sorted().collect(java.util.stream.Collectors.joining(", ")), fieldName);
-            current = scope.getOrDefault(String.join(".", path.parts().subList(0, i + 1)), field.optional() ? field.type().withUndefined(true) : field.type());
-        }
-        return current;
-    }
+            if (List.of("number", "boolean", "null", "undefined").contains(current.name()))
+                error("UI2023", "Path traverses a value that has no declared fields", path.span());
+            current = semantics.type(new UiModel.PathExpr(path.parts().subList(0, i + 1), path.span()), scope, tokens);
 
-    private UiModel.PackClass uniquePackClass(String typeName, Map<String, UiModel.PackClass> classes,
-                                               UiModel.Span span) {
-        List<UiModel.PackClass> matches = classes.entrySet().stream()
-            .filter(entry -> entry.getKey().equals(typeName) || !typeName.contains(".") && simple(entry.getKey()).equals(typeName))
-            .map(Map.Entry::getValue)
-            .distinct()
-            .toList();
-        if (matches.size() > 1) error("UI2023", "Ambiguous pack class '" + typeName + "'", span);
-        return matches.isEmpty() ? null : matches.get(0);
+        }
+        return semantics.type(path, scope, tokens);
     }
 
     private void validatePackTypes(Map<String, UiModel.PackClass> classes, Map<String, UiModel.Token> tokens, UiModel.DealModule deal) {
@@ -565,7 +507,7 @@ public final class UiChecker {
     private void validateDataType(UiModel.TypeRef type, UiModel.Span span, Map<String, UiModel.PackClass> classes, UiModel.DealModule deal) {
         String name = type.name();
         if (name.equals("Action")) return;
-        try { UiTypes.validateData(type, n -> classes.containsKey(n) || deal.classes().containsKey(resolvedName(n)) || externalClasses.containsKey(n)); }
+        try { semantics.core(type); }
         catch (IllegalArgumentException failure) { error("UI2025", failure.getMessage(), span); }
     }
 
@@ -767,10 +709,10 @@ public final class UiChecker {
             throw mismatch("UI2031", "Property type mismatch", span, typeText(expected), typeText(actual));
     }
     private boolean sameElementType(UiModel.TypeRef actual, UiModel.TypeRef expected) {
-        return deal.types.Types.equals(UiTypes.core(actual, this::resolvedName), UiTypes.core(expected, this::resolvedName));
+        return deal.types.Types.equals(semantics.core(actual), semantics.core(expected));
     }
     private boolean assignable(UiModel.TypeRef actual, UiModel.TypeRef expected) {
-        return deal.types.Types.isAssignable(UiTypes.core(actual, this::resolvedName), UiTypes.core(expected, this::resolvedName));
+        return deal.types.Types.isAssignable(semantics.core(actual), semantics.core(expected));
     }
     private static String typeText(UiModel.TypeRef type) { return type.sourceType(type.name()); }
     private static UiDiagnostic mismatch(String code, String message, UiModel.Span span, String expected, String actual) {
@@ -814,21 +756,17 @@ public final class UiChecker {
 
     private UiModel.DealModule dealModule(ProgramNode program, Path file, String source) {
         Map<String, UiModel.DealClass> classes = new LinkedHashMap<>();
-        Map<String, ClassDeclaration> classDeclarations = new LinkedHashMap<>();
-        Map<String, FunctionDeclaration> functionDeclarations = new LinkedHashMap<>();
         List<FunctionDeclaration> functions = new ArrayList<>();
         Set<String> exported = new LinkedHashSet<>();
         for (StatementNode statement : program.statements()) {
             boolean isExported = statement instanceof ExportDeclaration;
             StatementNode declaration = isExported ? ((ExportDeclaration) statement).declaration() : statement;
             if (declaration instanceof ClassDeclaration clazz) {
-                classDeclarations.put(clazz.name(), clazz);
                 Map<String, UiModel.Field> fields = new LinkedHashMap<>();
                 for (ClassField field : clazz.fields()) fields.put(field.name(), new UiModel.Field(field.name(), type(field.type(), false), null, span(file, field.span().startLine(), field.span().startColumn()), field.optional()));
                 classes.put(clazz.name(), new UiModel.DealClass(clazz.name(), fields, isExported));
             } else if (declaration instanceof FunctionDeclaration function) {
                 functions.add(function);
-                functionDeclarations.put(function.name(), function);
                 if (isExported) exported.add(function.name());
             }
         }
@@ -854,8 +792,6 @@ public final class UiChecker {
             if (!effect && !policy && !state.equals(returned)) throw new UiDiagnostic("UI2036", "Update must return root state", file, function.span().startLine(), function.span().startColumn());
             handlers.add(new UiModel.Handler(function.name(), state, action, returned, directive, directive.equals("ui-effect-policy") && policyMayStart(function.body()), span(file, function.span().startLine(), function.span().startColumn())));
         }
-        new UiBorrowedValueChecker(file, classDeclarations, functionDeclarations)
-            .check(handlers.stream().map(UiModel.Handler::name).collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new)));
         var imports = new LinkedHashMap<String, String>();
         for (StatementNode statement : program.statements()) if (statement instanceof deal.ast.ImportDeclaration i) imports.put(i.alias(), i.modulePath());
         java.util.function.UnaryOperator<String> rename = name -> {
@@ -910,7 +846,7 @@ public final class UiChecker {
 
     private UiModel.TypeRef type(TypeNode type, boolean optional) {
         try {
-            UiTypes.validateNullish(type);
+            if (!(type instanceof NamedType named && (named.name().equals("void") || named.name().equals("never")))) UiTypes.validateNullish(type);
             UiModel.TypeRef result = UiTypes.project(type);
             return result.withOptional(optional || result.optional());
         } catch (IllegalArgumentException failure) {
@@ -941,15 +877,4 @@ public final class UiChecker {
 
     private void error(String code, String message, UiModel.Span span) { throw new UiDiagnostic(code, message, span.file(), span.line(), span.column()); }
 
-    private boolean singletonComparison(UiModel.TypeRef singleton, UiModel.TypeRef target) {
-        return UiTypes.singleton(UiTypes.core(singleton, this::resolvedName), UiTypes.core(target, this::resolvedName));
-    }
-
-    private void typeMismatch(UiModel.Binary binary, UiModel.TypeRef left, UiModel.TypeRef right) {
-        throw new UiDiagnostic(
-                "UI2020",
-                "Operator '" + binary.operator() + "' requires matching operand types; Deal UI performs no implicit coercion",
-                binary.right().span().file(), binary.right().span().line(), binary.right().span().column(),
-                binary.right().span().endLine(), binary.right().span().endColumn(), typeText(left), typeText(right));
-    }
 }
