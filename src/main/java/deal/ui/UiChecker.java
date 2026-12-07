@@ -36,8 +36,11 @@ public final class UiChecker {
     private final Map<String, String> typeNames = new LinkedHashMap<>();
     private final Map<String, String> declarations = new LinkedHashMap<>();
     private deal.amend.SourceSnapshot checkedSource;
+    private Path applicationFile;
     private record AnnotationKey(String name,Map<String,String> imports) {}
     private final Map<AnnotationKey,String> applicationTypes=new LinkedHashMap<>();
+    private final Map<String,Type.Func> handlerTypes=new LinkedHashMap<>();
+    private final Map<String,Type> handlerTypeKeys=new LinkedHashMap<>();
     private UiSemanticContext semantics;
     private UiCheckedSource.ImportPolicy importPolicy=(file,imported,resolved)->{};
     void importPolicy(UiCheckedSource.ImportPolicy policy) { importPolicy=policy; }
@@ -67,7 +70,10 @@ public final class UiChecker {
         var snapshot = UiCheckedSource.check(file, source, declarations, consumedSources, importPolicy);
         var program = snapshot.modules().get(file.toAbsolutePath().normalize().toString()).ast();
         checkedSource = snapshot;
+        applicationFile = file;
         applicationTypes.clear();
+        handlerTypes.clear();
+        handlerTypeKeys.clear();
         var module = dealModule(program, file, source);
         UiCheckedSource.handlers(snapshot, file.toAbsolutePath().normalize().toString(), module.handlers());
         checkedSource = snapshot;
@@ -164,10 +170,7 @@ public final class UiChecker {
         Map<String, UiModel.Handler> effects = handlers(deal.handlers(), "ui-effect");
         Map<String, UiModel.Handler> effectPolicies = handlers(deal.handlers(), "ui-effect-policy");
         Map<String, UiModel.Handler> effectFailures = handlers(deal.handlers(), "ui-effect-failure");
-        for (var handler : updates.values()) if (!handler.stateType().equals(stateType) || !handler.returnType().equals(stateType))
-            error("UI2036", "Update input and result must match root state '" + stateType + "'", handler.span());
-        for (var handler : effects.values()) if (!handler.stateType().equals(stateType))
-            error("UI2036", "Effect state must match root state '" + stateType + "'", handler.span());
+        validateCheckedHandlerStates(updates, effects, stateType);
         Set<String> reachableActions = new LinkedHashSet<>();
         Map<String, UiModel.TypeRef> scope = new LinkedHashMap<>();
         scope.put(root.parameters().get(0).name(), new UiModel.TypeRef(stateType, false, false));
@@ -203,15 +206,15 @@ public final class UiChecker {
             if (!updates.containsKey(effect.getKey())) error("UI2007", "Effect action requires an update", effect.getValue().span());
             if (!updates.containsKey(effect.getValue().returnType())) error("UI2008", "Effect completion action requires an update", effect.getValue().span());
             UiModel.Handler policy = effectPolicies.get(effect.getKey());
-            if (policy != null && !policy.returnType().equals("EffectCommand")) error("UI2038", "Effect policy must return EffectCommand", policy.span());
-            if (policy != null && !policy.stateType().equals(stateType)) error("UI2045", "Effect policy state must match root state", policy.span());
+            if (policy != null && !handlerResultIs(policy,"EffectCommand")) error("UI2038", "Effect policy must return EffectCommand", policy.span());
+            if (policy != null && !handlerStateIs(policy,stateType)) error("UI2045", "Effect policy state must match root state", policy.span());
             UiModel.Handler failure = effectFailures.get(effect.getKey());
             if (failure != null && !updates.containsKey(failure.returnType())) error("UI2039", "Effect failure mapper must return an update action", failure.span());
-            if (failure != null && !failure.stateType().equals(stateType)) error("UI2046", "Effect failure mapper state must match root state", failure.span());
+            if (failure != null && !handlerStateIs(failure,stateType)) error("UI2046", "Effect failure mapper state must match root state", failure.span());
         }
         for (UiModel.Handler policy : effectPolicies.values()) {
-            if (!policy.returnType().equals("EffectCommand")) error("UI2038", "Effect policy must return EffectCommand", policy.span());
-            if (!policy.stateType().equals(stateType)) error("UI2045", "Effect policy state must match root state", policy.span());
+            if (!handlerResultIs(policy,"EffectCommand")) error("UI2038", "Effect policy must return EffectCommand", policy.span());
+            if (!handlerStateIs(policy,stateType)) error("UI2045", "Effect policy state must match root state", policy.span());
             if (policy.mayStartEffect() && !effects.containsKey(policy.actionType())) error("UI2040", "Starting effect policy requires an effect", policy.span());
         }
         for (UiModel.Handler failure : effectFailures.values()) if (!effects.containsKey(failure.actionType())) error("UI2041", "Effect failure mapper requires an effect", failure.span());
@@ -710,8 +713,57 @@ public final class UiChecker {
             throw mismatch("UI2032", "Operand requires a nonnullable " + expected + " (no implicit coercion)", span, expected, typeText(actual));
     }
     private UiModel.TypeRef primitive(String name) { return new UiModel.TypeRef(name, false, false); }
-    private String resolvedName(String name) { return typeNames.getOrDefault(name, name); }
-    private boolean sameName(String left, String right) { return resolvedName(left).equals(resolvedName(right)); }
+    private Type.Func handlerSignature(String name) {
+        String module=applicationFile.toAbsolutePath().normalize().toString();
+        return handlerTypes.computeIfAbsent(name,key->{
+            for(var reference:checkedSource.references()) if(reference.kind()==deal.amend.ReferenceKind.DECLARATION && reference.occurrence().module().equals(module) && reference.target().isPresent()) {
+                var binding=checkedSource.binding(reference.target().orElseThrow());
+                if(checkedSource.node(binding.declaration()) instanceof FunctionDeclaration function && function.name().equals(key))return (Type.Func)binding.type();
+            }
+            throw new IllegalStateException("Missing checked handler signature: "+key);
+        });
+    }
+    private String checkedHandlerState(FunctionDeclaration function) { return handlerSpelling(handlerSignature(function.name()).paramTypes().get(0)); }
+    private String checkedHandlerAction(FunctionDeclaration function) { return handlerSpelling(handlerSignature(function.name()).paramTypes().get(1)); }
+    private String checkedHandlerResult(FunctionDeclaration function) { return handlerSpelling(handlerSignature(function.name()).returnType()); }
+    private String handlerSpelling(Type type) {
+        for(var entry:handlerTypeKeys.entrySet())if(Types.equals(entry.getValue(),type))return entry.getKey();
+        if(type instanceof Type.Class) {
+            for(var statement:checkedSource.modules().get(applicationFile.toAbsolutePath().normalize().toString()).ast().statements()) {
+                var declaration=statement instanceof ExportDeclaration exported?exported.declaration():statement;
+                if(declaration instanceof ClassDeclaration local && Types.equals(type,UiCheckedSource.localClass(checkedSource,applicationFile,local.name()))) {
+                    handlerTypeKeys.put(local.name(),type);return local.name();
+                }
+            }
+        }
+        // A private key for unsupported/non-application carriers, not a nominal identity.
+        String key="<handler-type-"+handlerTypeKeys.size()+">";
+        handlerTypeKeys.put(key,type);return key;
+    }
+    private void indexCheckedHandlers(List<UiModel.Handler> source,String kind,Map<String,UiModel.Handler> result) {
+        var indexed=new ArrayList<Type>();
+        for(var handler:source)if(handler.kind().equals(kind)) {
+            Type action=handlerSignature(handler.name()).paramTypes().get(1);
+            if(indexed.stream().anyMatch(type->Types.equals(type,action)))error("UI2033","Duplicate "+kind+" handler for action '"+handler.actionType()+"'",handler.span());
+            indexed.add(action);
+            result.put(handler.actionType(),handler);
+        }
+    }
+    private boolean handlerStateIs(UiModel.Handler handler,String state) {
+        return Types.equals(handlerSignature(handler.name()).paramTypes().get(0),semantics.core(primitive(state)));
+    }
+    private boolean handlerResultIs(UiModel.Handler handler,String name) {
+        Type target=UiCheckedSource.localClass(checkedSource,applicationFile,name);
+        return target!=Type.Error.INSTANCE && Types.equals(handlerSignature(handler.name()).returnType(),target);
+    }
+    private void validateCheckedHandlerStates(Map<String,UiModel.Handler> updates,Map<String,UiModel.Handler> effects,String stateType) {
+        Type state=semantics.core(primitive(stateType));
+        for(var handler:updates.values()) {
+            var signature=handlerSignature(handler.name());
+            if(!Types.equals(signature.paramTypes().get(0),state)||!Types.equals(signature.returnType(),state))error("UI2036","Update input and result must match root state '"+stateType+"'",handler.span());
+        }
+        for(var handler:effects.values())if(!Types.equals(handlerSignature(handler.name()).paramTypes().get(0),state))error("UI2036","Effect state must match root state '"+stateType+"'",handler.span());
+    }
     private UiModel.TypeRef qualifyPackType(UiModel.TypeRef type, String alias, UiModel.PackModule pack) {
         return UiNominals.rename(type, name -> pack.classes().containsKey(name) ? alias + "." + name : name);
     }
@@ -720,7 +772,7 @@ public final class UiChecker {
 
     private Map<String, UiModel.Handler> handlers(List<UiModel.Handler> source, String kind) {
         Map<String, UiModel.Handler> result = new LinkedHashMap<>();
-        for (UiModel.Handler handler : source) if (handler.kind().equals(kind) && result.putIfAbsent(handler.actionType(), handler) != null) error("UI2033", "Duplicate " + kind + " handler for action '" + handler.actionType() + "'", handler.span());
+        indexCheckedHandlers(source, kind, result);
         return java.util.Collections.unmodifiableMap(result);
     }
 
@@ -773,11 +825,12 @@ public final class UiChecker {
             boolean effect = directive.equals("ui-effect");
             boolean policy = directive.equals("ui-effect-policy") || failure;
             if (function.isAsync() != effect) throw new UiDiagnostic("UI2035", effect ? "Effect must be async" : "Update and effect policy must be synchronous", file, function.span().startLine(), function.span().startColumn());
-            String state = typeName(function.params().get(0).type());
-            String action = typeName(function.params().get(1).type());
-            String returned = typeName(function.returnType());
-            if (failure && !typeName(function.params().get(2).type()).equals("string")) throw new UiDiagnostic("UI2044", "Effect failure mapper message parameter must be string", file, function.span().startLine(), function.span().startColumn());
-            if (!effect && !policy && !state.equals(returned)) throw new UiDiagnostic("UI2036", "Update must return root state", file, function.span().startLine(), function.span().startColumn());
+            String state = checkedHandlerState(function);
+            String action = checkedHandlerAction(function);
+            String returned = checkedHandlerResult(function);
+            var signature=handlerSignature(function.name());
+            if(failure && !Types.equals(signature.paramTypes().get(2),Type.String.INSTANCE))throw new UiDiagnostic("UI2044","Effect failure mapper message parameter must be string",file,function.span().startLine(),function.span().startColumn());
+            if(!effect && !policy && !Types.equals(signature.paramTypes().get(0),signature.returnType()))throw new UiDiagnostic("UI2036","Update must return root state",file,function.span().startLine(),function.span().startColumn());
             handlers.add(new UiModel.Handler(function.name(), state, action, returned, directive, directive.equals("ui-effect-policy") && policyMayStart(function.body()), span(file, function.span().startLine(), function.span().startColumn())));
         }
         var imports = new LinkedHashMap<String, String>();
@@ -840,12 +893,6 @@ public final class UiChecker {
         } catch (IllegalArgumentException failure) {
             throw new UiDiagnostic("UI1007", failure.getMessage(), Path.of(type.span().file()), type.span().startLine(), type.span().startColumn());
         }
-    }
-    private String typeName(TypeNode type) {
-        if (type instanceof NamedType named) return named.name();
-        if (type instanceof QualifiedType qualified) return qualified.moduleName() + "." + qualified.typeName();
-        var projected = type(type, false);
-        return projected.sourceType(projected.name());
     }
     private UiModel.Span span(Path file, int line, int column) { return new UiModel.Span(file, line, column); }
     private void requireSingleRoot(List<UiModel.Node> nodes, UiModel.Span span) {
