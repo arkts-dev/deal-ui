@@ -28,6 +28,25 @@ The CLI and build scripts default to the sibling `../deal` compiler checkout, in
 
 Use `CanonicalCompiler.inspectCanonicalApp(...)` for cross-artifact inspection. The former `compileCanonicalApp(...)` inspection alias is removed; migrate calls to `inspectCanonicalApp(...)`. Actual backend compilation remains on `UiCompiler` / `UiCheckpointCompiler`.
 
+UI-only editing is exposed by `UiCompilerWorkspace`, not forwarded by `CanonicalCompiler`. Migrate the removed facade methods as follows (arguments and results are unchanged):
+
+| Former `CanonicalCompiler` method | `UiCompilerWorkspace` replacement |
+| --- | --- |
+| `applyDealUiRepairTransaction` | `applyRepairTransaction` |
+| `inspectUiRepairInsertions` | `inspectRepairInsertions` |
+| `expandUiRepairInsertion` | `expandRepairInsertion` |
+| `applyDealUiChange` | `apply` |
+| `inspectDealUiChange` | `inspectChange` |
+| `stageDealUiChange` | `stageChange` |
+| `patchDealUiRepairWorkspace` | `patchRepairWorkspace` |
+| `queryDealUiView` | `queryView` |
+| `queryDealUiDocument` | `queryDocument` |
+| `queryDealUiNode` | `queryNode` |
+| `queryDealUiEditSurface` | `queryEditSurface` |
+| `applyDealUiChangeChecked` | `applyChecked` |
+
+These removals are Java source/binary API breaks; recompile consumers. Cross-artifact inspection/bootstrap and UI-validated DEAL transactions remain on `CanonicalCompiler`.
+
 ## Diagnostics
 
 Compiler diagnostics use the shared [JSON v3 protocol](../deal/fs/docs/diagnostics-protocol-v3.md): no legacy envelopes or fallback formats. `--diagnostics-json PATH` writes accepted/rejected/failed reports; source rejections without that option print the same v3 report to stderr. Exit 1 denotes rejection, exit 2 an operational failure when a report is requested.

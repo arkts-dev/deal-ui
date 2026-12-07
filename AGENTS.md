@@ -8,6 +8,8 @@ Own the platform-neutral transpiler and semantic editing frontend. Never depend 
 
 ## Canonical editing
 
+Expose UI-only inspection/edit/repair operations on UiCompilerWorkspace; CanonicalCompiler owns cross-artifact composition and UI-validated DEAL transactions, not duplicate UI workspace forwarders.
+
 .dealui is authoritative; rebuild ephemeral checked graphs from source, AppInterface and pack bytes per request. IDs are compiler-owned, opaque and revision-scoped; comments/labels are not identities. Edits carry exact digests and validate atomically, preserving source on failure. Preserve sealed valid slots, dependency DAGs and strongly connected repair groups. Framework validation runs inside the shared DEAL transaction, never client-side broad repair.
 
 Query before addView/removal. Use semantic operations, not client text insertion. Consume versioned compiler AppInterface snapshots. Generalize only over syntax, typed facts, packs, capabilities and resource bounds; no app-specific validators/repairs or diagnostic-text routing.

@@ -344,23 +344,6 @@ public final class CanonicalCompiler {
         return deal.amend.RepairWorkspaceProtocol.expandRepairScope(workspace, digest, selections, UiRepairDiagnostics.registry());
     }
 
-    public static RepairWorkspaceResult applyDealUiRepairTransaction(
-            String deal, String ui, String pack, String packSpecifier, RepairWorkspaceSnapshot workspace,
-            deal.amend.RepairWorkspaceProtocol.Grant grant, List<SlotPatch> patches) {
-        return UiCompilerWorkspace.applyRepairTransaction(deal, ui, pack, packSpecifier, workspace, grant, patches);
-    }
-
-    public static List<UiCompilerWorkspace.RepairInsertion> inspectUiRepairInsertions(
-            String deal, String ui, String pack, String specifier, RepairWorkspaceSnapshot workspace) {
-        return UiCompilerWorkspace.inspectRepairInsertions(deal, ui, pack, specifier, workspace);
-    }
-
-    public static RepairWorkspaceSnapshot expandUiRepairInsertion(
-            String deal, String ui, String pack, String specifier, RepairWorkspaceSnapshot workspace,
-            String expectedDigest, String insertionId) {
-        return UiCompilerWorkspace.expandRepairInsertion(deal, ui, pack, specifier, workspace, expectedDigest, insertionId);
-    }
-
     public static SemanticSlice queryDealSymbol(
             String source,
             SemanticId symbolId) {
@@ -562,104 +545,6 @@ public final class CanonicalCompiler {
             case AmendWorkspace.ReplaceBlockBody ignored -> AmendWorkspace.REPLACE_BLOCK_BODY;
             case AmendWorkspace.SetCapabilities ignored -> AmendWorkspace.SET_CAPABILITIES;
         };
-    }
-
-    public static UiCompilerWorkspace.UiChangeResult applyDealUiChange(
-            String dealSource,
-            String source,
-            String packSource,
-            String packSpecifier,
-            String baseDigest,
-            List<? extends UiCompilerWorkspace.Operation> operations) {
-        return UiCompilerWorkspace.apply(
-                dealSource, source, packSource, packSpecifier, baseDigest, operations);
-    }
-
-    public static ChangeInspection inspectDealUiChange(
-            String dealSource,
-            String source,
-            String packSource,
-            String packSpecifier,
-            String baseDigest,
-            List<SemanticId> anchors,
-            List<String> requestedOperations) {
-        return UiCompilerWorkspace.inspectChange(
-                dealSource, source, packSource, packSpecifier,
-                baseDigest, anchors, requestedOperations);
-    }
-
-    public static RepairWorkspaceResult stageDealUiChange(
-            String dealSource,
-            String source,
-            String packSource,
-            String packSpecifier,
-            ChangeSetPrecondition precondition,
-            ChangeInspection inspection,
-            List<? extends UiCompilerWorkspace.Operation> operations) {
-        return UiCompilerWorkspace.stageChange(
-                dealSource, source, packSource, packSpecifier,
-                precondition, inspection, operations);
-    }
-
-    public static RepairWorkspaceResult patchDealUiRepairWorkspace(
-            String dealSource,
-            String source,
-            String packSource,
-            String packSpecifier,
-            RepairWorkspaceSnapshot workspace,
-            List<SlotPatch> patches) {
-        return UiCompilerWorkspace.patchRepairWorkspace(
-                dealSource, source, packSource, packSpecifier, workspace, patches);
-    }
-
-    public static UiCompilerWorkspace.UiSemanticSlice queryDealUiView(
-            String dealSource,
-            String source,
-            String packSource,
-            String packSpecifier,
-            SemanticId viewId) {
-        return UiCompilerWorkspace.queryView(
-                dealSource, source, packSource, packSpecifier, viewId);
-    }
-
-    public static UiCompilerWorkspace.UiSemanticSlice queryDealUiDocument(
-            String dealSource,
-            String source,
-            String packSource,
-            String packSpecifier) {
-        return UiCompilerWorkspace.queryDocument(
-                dealSource, source, packSource, packSpecifier);
-    }
-
-    public static UiCompilerWorkspace.UiSemanticSlice queryDealUiNode(
-            String dealSource,
-            String source,
-            String packSource,
-            String packSpecifier,
-            SemanticId nodeId) {
-        return UiCompilerWorkspace.queryNode(
-                dealSource, source, packSource, packSpecifier, nodeId);
-    }
-
-    public static UiCompilerWorkspace.UiEditSurface queryDealUiEditSurface(
-            String dealSource,
-            String source,
-            String packSource,
-            String packSpecifier,
-            SemanticId nodeId) {
-        return UiCompilerWorkspace.queryEditSurface(
-                dealSource, source, packSource, packSpecifier, nodeId);
-    }
-
-    public static UiCompilerWorkspace.UiChangeResult applyDealUiChangeChecked(
-            String dealSource,
-            String source,
-            String packSource,
-            String packSpecifier,
-            ChangeSetPrecondition precondition,
-            List<? extends UiCompilerWorkspace.Operation> operations) {
-        return UiCompilerWorkspace.applyChecked(
-                dealSource, source, packSource, packSpecifier, precondition, operations);
     }
 
     public static EditContract explainDiagnostic(StructuredDiagnostic diagnostic) {

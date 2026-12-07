@@ -499,7 +499,7 @@ public final class UiCompilerWorkspaceTest {
         check(rejected.diagnostics().stream().anyMatch(value -> value.code().startsWith("UI")),
                 "cross-artifact rejection must retain Deal UI diagnostic");
         var scoped = rejected.dealUi().diagnostics().get(0).repairScopes().get(0);
-        var repaired = CanonicalCompiler.applyDealUiChange(
+        var repaired = UiCompilerWorkspace.apply(
                 incompatible, UI, PACK, "./ui.pack", rejected.dealUi().sourceDigest(),
                 List.of(new UiCompilerWorkspace.ReplaceSubtree(
                         scoped.ownerId(), "ui.Text(value: state.label)")));
