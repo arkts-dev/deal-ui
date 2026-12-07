@@ -28,7 +28,7 @@ final class UiCheckedSource {
             String key=name.startsWith(".")?file.toAbsolutePath().normalize().getParent().resolve(name).normalize().toString():name;
             sources.put(key.endsWith(".deal") ? key : key + ".d.deal", text);
         });
-        collect(file.toAbsolutePath().normalize(), source, sources, observed, UiSourceFiles.resolver(file,null),policy);
+        collect(file.toAbsolutePath().normalize(), file.toAbsolutePath().normalize().toString(), source, sources, observed, UiSourceFiles.resolver(file,null),policy);
         SourceSnapshot snapshot = SourceAnalysis.check(sources, CLOSED);
         if(snapshot.diagnostics().stream().anyMatch(d -> d.code().equals("E3005"))) {
             var diagnostic=snapshot.diagnostics().stream().filter(d -> d.code().equals("E3005")).findFirst().orElseThrow();
@@ -38,8 +38,8 @@ final class UiCheckedSource {
             throw UiDiagnostic.compilerBatch(snapshot.diagnostics(), file, source).withSources(observed);
         return snapshot;
     }
-    private static void collect(Path file,String text,Map<String,String> sources,Map<String,String> observed,deal.module.SourceModuleResolver resolver,ImportPolicy policy) {
-        if(sources.putIfAbsent(file.toString(),text)!=null)return;
+    private static void collect(Path file,String module,String text,Map<String,String> sources,Map<String,String> observed,deal.module.SourceModuleResolver resolver,ImportPolicy policy) {
+        if(sources.putIfAbsent(module,text)!=null)return;
         observed.put(file.toString(),text);
         var parsed=new Parser(new Lexer(text,file.toString()).tokenize().tokens(),file.toString()).parse();
         for(var statement:parsed.program().statements())if(statement instanceof ImportDeclaration imported) {
@@ -51,7 +51,13 @@ final class UiCheckedSource {
             if(resolution instanceof deal.module.SourceModuleResolver.ResolveResult.Resolved found) {
                 Path target=Path.of(found.location().normalizedSourcePath());
                 policy.check(file,imported,target);
-                collect(target,UiSourceFiles.read(target),sources,observed,resolver,policy);
+                // Supplied-source checking resolves bare names by their module key, not
+                // by the manifest's physical declaration filename. Keep external identities
+                // under their authoritative key; a host-0.d.deal path is not a module name.
+                String key=imported.modulePath();
+                if(key.startsWith("."))key=Path.of(module).resolveSibling(key).normalize().toString();
+                if(!key.endsWith(".deal"))key+=target.toString().endsWith(".d.deal")?".d.deal":".deal";
+                collect(target,key,UiSourceFiles.read(target),sources,observed,resolver,policy);
             }
         }
     }
