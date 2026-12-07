@@ -123,7 +123,7 @@ final class UiCheckedSource {
             boolean escapes = summary.escapes().stream().anyMatch(p -> p.root() instanceof HeapRoot.Binding b && borrowed.contains(b.binding())
                 && reference(source,p) && returned.stream().noneMatch(r -> contains(r,p)));
             if (writes || escapes || !summary.unknowns().isEmpty()) throw new UiDiagnostic(writes ? "UI2050" : "UI2051",
-                writes ? "UI handler writes borrowed state or action" : "UI handler has an unverified borrowed-value boundary",
+                writes ? "UI handler writes borrowed state or action" : "UI handler '"+handler.name()+"' has an unverified borrowed-value boundary: "+summary.unknowns().stream().map(unknown->unknown.kind()+" at "+(source.node(unknown.at()) instanceof FunctionDeclaration function ? function.name() : SourcePrinter.print(source,unknown.at(),new PrintContext(Map.of(),Map.of())).source())).toList(),
                 handler.span().file(), handler.span().line(), handler.span().column());
         });
     }

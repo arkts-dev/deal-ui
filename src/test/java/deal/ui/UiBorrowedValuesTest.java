@@ -66,6 +66,22 @@ public final class UiBorrowedValuesTest {
         try { new UiChecker().parseDeal(Path.of("shadowed.deal"),shadowed); throw new AssertionError("shadowed mutation admitted"); }
         catch(UiDiagnostic error) { if(!error.code().equals("UI2050")) throw error; checks++; }
 
+        // A checked but unverified host boundary stays rejected and identifies the
+        // owning handler and the exact core unknown, rather than a generic purity error.
+        Path external = Files.createTempDirectory("ui-borrow-external-");
+        Files.writeString(external.resolve("deal.json"), "{\"languageVersion\":\"1.6\",\"moduleRoots\":[\".\"],\"externals\":{\"host/check\":{\"declaration\":\"check.d.deal\"}}}");
+        Files.writeString(external.resolve("check.d.deal"), "export function inspect(value: number[]): number;");
+        Path externalApp = external.resolve("main.deal");
+        Files.writeString(externalApp, "import * as host from \"host/check\";\n" + source("let n = host.inspect(state.ns);"));
+        try {
+            new UiChecker().parseDeal(externalApp, Files.readString(externalApp));
+            throw new AssertionError("Unverified reference-bearing host boundary admitted");
+        } catch (UiDiagnostic error) {
+            if (!error.code().equals("UI2051") || !error.getMessage().contains("'update'")
+                    || !error.getMessage().contains("UNRESOLVED_CALL at host.inspect(state.ns)")) throw error;
+            checks++;
+        }
+
         // Compile and execute the safe reads against actual core DEAL, not just the UI analyzer.
         String body = "let finite = Number.isFinite(state.raw); let nan = Number.isNaN(state.raw); "
                 + "let keys = Object.keys(state.table); let json = JSON.stringify(state.table); "
