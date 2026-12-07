@@ -38,7 +38,7 @@ Generate JS checkpoint inventories downstream from the same compiled IR via UiCh
 
 Use published module exports and runtime carriers, not generated class/static ABI guesses. Each independent JVM app owns runtime/JSON classes and module registry. Split generated view functions at typed component boundaries to respect JVM method limits without changing structural/key identity or authoring guidance.
 
-ui/values.deal owns generic formatting/bounds, exposed identically by staging and sessions. It must not infer timezone, suitability, prices or provider state. Validate finite/integral inputs; use v1.6 numeric builtins and binary64 division/remainder, never integer-domain emulation. Test signed edges, fractions, clock ranges and fractional keys on actual JVM/JS. Construct every required field; pack defaults remain declarative metadata. Emit checked Record reads, Promise signatures, Object.hasOwn presence and undefined optionals, not obsolete syntax.
+ui/values.deal owns generic formatting/bounds, exposed identically by staging and sessions. It must not infer timezone, suitability, prices or provider state. Validate finite/integral inputs; use v1.6 numeric builtins and binary64 division/remainder, never integer-domain emulation. Test signed edges, fractions, clock ranges and fractional keys on actual JVM/JS. Construct every required field; pack defaults remain declarative metadata. Encode DEAL string literals through core SourcePrinter, never a UI escape table. Emit checked Record reads, Promise signatures, Object.hasOwn presence and undefined optionals, not obsolete syntax.
 
 ## Verification
 

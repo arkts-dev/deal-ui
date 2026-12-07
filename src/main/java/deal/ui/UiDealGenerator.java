@@ -1,5 +1,7 @@
 package deal.ui;
 
+import static deal.ui.UiSemanticContext.quote;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -565,15 +567,4 @@ final class UiDealGenerator {
     }
     private String moduleName(java.nio.file.Path path) { String name = path.getFileName().toString(); return name.substring(0, name.length() - ".deal".length()); }
     private String simple(String name) { int dot = name.lastIndexOf('.'); return dot < 0 ? name : name.substring(dot + 1); }
-    private String quote(String value) {
-        StringBuilder result = new StringBuilder("\"");
-        for (int i = 0; i < value.length(); i++) {
-            char unit = value.charAt(i);
-            if (unit == '\\' || unit == '"') result.append('\\').append(unit);
-            else if (unit < 0x20 || unit == 0x2028 || unit == 0x2029 || Character.isSurrogate(unit))
-                result.append(String.format(java.util.Locale.ROOT, "\\u%04x", (int) unit));
-            else result.append(unit);
-        }
-        return result.append('"').toString();
-    }
 }

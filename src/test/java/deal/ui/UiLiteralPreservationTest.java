@@ -6,6 +6,14 @@ import java.util.Map;
 
 public final class UiLiteralPreservationTest {
     public static void main(String[] args) throws Exception {
+        String units = "\"\\\n\r\t\u0000\u2028\u2029\ud800\udfff\ud83d\ude00";
+        String encoded = UiSemanticContext.quote(units);
+        var parsed = new deal.parser.Parser(new deal.lexer.Lexer("function value(): string {return " + encoded + ";}", "literal").tokenize().tokens(), "literal").parse();
+        var function = (deal.ast.FunctionDeclaration) parsed.program().statements().getFirst();
+        var returned = (deal.ast.ReturnStatement) function.body().statements().getFirst();
+        var literal = (deal.ast.LiteralExpr) returned.expr().orElseThrow();
+        if (!((deal.ast.LiteralValue.StringLiteral) literal.value()).value().equals(units))
+            throw new AssertionError("Core source encoding changed UTF-16 units");
         Path project = Files.createTempDirectory("ui-literal-preservation-");
         String text = "store. core. actions. effects. reconcile. store.finish actions.route export ";
         String logic = "export class State {} export function initialState(): State {return {};}";

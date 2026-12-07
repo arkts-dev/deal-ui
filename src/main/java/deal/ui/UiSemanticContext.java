@@ -261,7 +261,7 @@ final class UiSemanticContext {
         }
         throw new IllegalArgumentException("UI actions require event context");
     }
-    private static String quote(String text) {
+    static String quote(String text) {
         return SourcePrinter.print(new ProgramNode(Span.synthetic("ui-string"),List.of(new ExpressionStatement(Span.synthetic("ui-string"),new LiteralExpr(Span.synthetic("ui-string"),new LiteralValue.StringLiteral(text)))))).source().trim().replaceFirst(";$","");
     }
 }
