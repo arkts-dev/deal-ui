@@ -4,7 +4,7 @@ import java.nio.file.Path;
 import java.util.Map;
 
 public final class UiRootTypeTest {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         Path logicFile = Path.of("root/app.deal");
         String logic = "export class State {n: number;}";
         String pack = "export class Props {} export component Empty(props: Props): View;";
@@ -21,6 +21,21 @@ public final class UiRootTypeTest {
                 if (!error.code().equals("UI2004") || !error.actual().contains("State")) throw error;
             }
         }
-        System.out.println("UiRootTypeTest: nullable/array/readonly-array roots rejected before generation");
+        Path directory=java.nio.file.Files.createTempDirectory("ui-root-binding-");
+        Path app=directory.resolve("index.deal");
+        java.nio.file.Files.writeString(app,logic);
+        for(String specifier:new String[]{"./index","./index.deal","."}) {
+            String view="import * as renamed from \""+specifier+"\";import * as ui from \"./pack\";\n// @ui-root\nexport view Root(state: renamed.State): View {ui.Empty()}";
+            var checker=new UiChecker();
+            var checked=checker.check(directory.resolve("view.dealui"),UiParser.parseViews(directory.resolve("view.dealui"),view),app,checker.parseDeal(app,logic),Map.of("./pack",UiParser.parsePack(directory.resolve("pack"),pack)));
+            if(!checked.rootStateType().equals("State"))throw new AssertionError("Root alias not selected: "+specifier);
+        }
+        java.nio.file.Files.writeString(directory.resolve("other.deal"),"export class State {n: number;}");
+        for(String specifier:new String[]{"./other","./missing"}) {
+            String view="import * as renamed from \""+specifier+"\";import * as ui from \"./pack\";\n// @ui-root\nexport view Root(state: renamed.State): View {ui.Empty()}";
+            var checker=new UiChecker();
+            UiCoreParityTest.expect("UI2004",()->checker.check(directory.resolve("view.dealui"),UiParser.parseViews(directory.resolve("view.dealui"),view),app,checker.parseDeal(app,logic),Map.of("./pack",UiParser.parsePack(directory.resolve("pack"),pack))));
+        }
+        System.out.println("UiRootTypeTest: exact checked application root, aliases/indexes and qualifiers");
     }
 }

@@ -19,6 +19,8 @@ import deal.ast.StatementNode;
 import deal.ast.TypeNode;
 import deal.lexer.Lexer;
 import deal.parser.Parser;
+import deal.types.Type;
+import deal.types.Types;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -34,6 +36,8 @@ public final class UiChecker {
     private final Map<String, String> typeNames = new LinkedHashMap<>();
     private final Map<String, String> declarations = new LinkedHashMap<>();
     private deal.amend.SourceSnapshot checkedSource;
+    private record AnnotationKey(String name,Map<String,String> imports) {}
+    private final Map<AnnotationKey,String> applicationTypes=new LinkedHashMap<>();
     private UiSemanticContext semantics;
     private UiCheckedSource.ImportPolicy importPolicy=(file,imported,resolved)->{};
     void importPolicy(UiCheckedSource.ImportPolicy policy) { importPolicy=policy; }
@@ -62,6 +66,8 @@ public final class UiChecker {
         consumedSources.put(file.toString(), source);
         var snapshot = UiCheckedSource.check(file, source, declarations, consumedSources, importPolicy);
         var program = snapshot.modules().get(file.toAbsolutePath().normalize().toString()).ast();
+        checkedSource = snapshot;
+        applicationTypes.clear();
         var module = dealModule(program, file, source);
         UiCheckedSource.handlers(snapshot, file.toAbsolutePath().normalize().toString(), module.handlers());
         checkedSource = snapshot;
@@ -725,13 +731,15 @@ public final class UiChecker {
     }
 
     private String localType(String name, Map<String, String> aliases, Path dealFile, UiModel.DealModule deal) {
-        if (!name.contains(".")) return name;
-        String alias = name.substring(0, name.indexOf('.'));
-        String specifier = aliases.get(alias);
-        if (specifier == null) return name;
-        Path resolved = dealFile.getParent().resolve(specifier).normalize();
-        if (!resolved.toString().endsWith(".deal")) resolved = Path.of(resolved + ".deal");
-        return resolved.equals(deal.source().normalize()) && name.indexOf('.') == name.lastIndexOf('.') ? simple(name) : name;
+        if (!name.contains(".")) return name; // application-scope spelling; eligibility is checked by the caller
+        String alias=name.substring(0,name.indexOf('.'));
+        if(!aliases.containsKey(alias))return name;
+        return applicationTypes.computeIfAbsent(new AnnotationKey(name,Map.copyOf(aliases)),key->{
+            var selected=UiCheckedSource.annotation(checkedSource,dealFile.resolveSibling("ui-annotation.dealui"),Map.of(alias,aliases.get(alias)),name);
+            if(selected instanceof Type.Class)for(String candidate:deal.classes().keySet())
+                if(Types.equals(selected,UiCheckedSource.localClass(checkedSource,dealFile,candidate)))return candidate;
+            return name;
+        });
     }
 
     private UiModel.DealModule dealModule(ProgramNode program, Path file, String source) {

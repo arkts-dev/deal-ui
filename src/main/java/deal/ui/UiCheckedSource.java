@@ -55,6 +55,29 @@ final class UiCheckedSource {
             }
         }
     }
+    /** Resolve UI annotation spelling in a real import context, never by path/name equivalence. */
+    static Type annotation(SourceSnapshot base, Path file, Map<String,String> imports, String text) {
+        String module=file.toAbsolutePath().normalize()+".deal";
+        var sources=new LinkedHashMap<String,String>();
+        base.modules().forEach((key,value)->sources.put(key,value.source()));
+        StringBuilder context=new StringBuilder();
+        imports.forEach((alias,path)->context.append("import * as ").append(alias).append(" from ")
+            .append(UiSemanticContext.quote(path)).append(";\n"));
+        sources.put(module,context.toString());
+        var declarations=SourceAnalysis.check(sources,CLOSED);
+        var result=SourceAnalysis.checkFragment(new FragmentInput(file.toString(),text,FragmentKind.TYPE,Optional.empty()),
+            new FragmentContext(declarations,module,Map.of(),Map.of()));
+        if(result.snapshot().diagnostics().stream().anyMatch(d->d.severity().equals("error")))return Type.Error.INSTANCE;
+        Object root=result.snapshot().node(result.root().orElseThrow());
+        return result.snapshot().modules().get(module).checks().selections().annotations().getOrDefault(root,Type.Error.INSTANCE);
+    }
+    static Type localClass(SourceSnapshot source, Path file, String name) {
+        for(var reference:source.references()) if(reference.kind()==ReferenceKind.DECLARATION && reference.occurrence().module().equals(file.toAbsolutePath().normalize().toString()) && reference.target().isPresent()) {
+            var binding=source.binding(reference.target().orElseThrow());
+            if(source.node(binding.declaration()) instanceof ClassDeclaration cls && cls.name().equals(name))return binding.type();
+        }
+        return Type.Error.INSTANCE;
+    }
     static void handlers(SourceSnapshot source, String module, List<UiModel.Handler> handlers) {
         var roots = new LinkedHashMap<BindingRef,UiModel.Handler>();
         var parameters = new HashMap<BindingRef,Set<BindingRef>>();
