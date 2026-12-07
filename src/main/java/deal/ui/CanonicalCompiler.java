@@ -288,14 +288,6 @@ public final class CanonicalCompiler {
         return separator < 0 ? qualified : qualified.substring(separator + 1);
     }
 
-    public static Inspection compileCanonicalApp(
-            String dealSource,
-            String dealUiSource,
-            String packSource,
-            String packSpecifier) {
-        return inspectCanonicalApp(dealSource, dealUiSource, packSource, packSpecifier);
-    }
-
     public static ChangeResult applyDealChange(
             String source,
             String baseDigest,

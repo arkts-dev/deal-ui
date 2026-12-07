@@ -24,6 +24,10 @@ Generated source imports ordinary `./ui/{core,store,actions,effects,reconcile,se
 
 The CLI and build scripts default to the sibling `../deal` compiler checkout, independent of the calling directory. Set DEAL_FS_ROOT to another matched compiler checkout. Outputs/evidence stay under build/ or private command directories. Examples cover gallery composition, payloads, keyed lists, forms, navigation, async policies, optimism, virtualization and overlays using local state.
 
+## Java API
+
+Use `CanonicalCompiler.inspectCanonicalApp(...)` for cross-artifact inspection. The former `compileCanonicalApp(...)` inspection alias is removed; migrate calls to `inspectCanonicalApp(...)`. Actual backend compilation remains on `UiCompiler` / `UiCheckpointCompiler`.
+
 ## Diagnostics
 
 Compiler diagnostics use the shared [JSON v3 protocol](../deal/fs/docs/diagnostics-protocol-v3.md): no legacy envelopes or fallback formats. `--diagnostics-json PATH` writes accepted/rejected/failed reports; source rejections without that option print the same v3 report to stderr. Exit 1 denotes rejection, exit 2 an operational failure when a report is requested.

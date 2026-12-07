@@ -48,7 +48,7 @@ public final class UiCompilerWorkspaceTest {
             check(button.arguments().get("text") instanceof UiModel.Literal literal
                     && literal.type().equals("string") && text.equals(literal.value()),
                     "quoted syntax must remain a string literal: " + text);
-            check(CanonicalCompiler.compileCanonicalApp(DEAL, source, PACK, "./ui.pack").valid(),
+            check(CanonicalCompiler.inspectCanonicalApp(DEAL, source, PACK, "./ui.pack").valid(),
                     "quoted label must compile through the canonical checker: " + text);
         }
     }
@@ -489,12 +489,12 @@ public final class UiCompilerWorkspaceTest {
     }
 
     private static void canonicalFacadeBlocksCrossArtifactMismatch() {
-        var accepted = CanonicalCompiler.compileCanonicalApp(DEAL, UI, PACK, "./ui.pack");
+        var accepted = CanonicalCompiler.inspectCanonicalApp(DEAL, UI, PACK, "./ui.pack");
         check(accepted.valid(), "canonical pair must compile: " + accepted.diagnostics());
         String incompatible = DEAL.replace("title: string ;", "label: string;")
                 .replace("title: \"Ready\"", "label: \"Ready\"")
                 .replace("title: state.title", "label: state.label");
-        var rejected = CanonicalCompiler.compileCanonicalApp(incompatible, UI, PACK, "./ui.pack");
+        var rejected = CanonicalCompiler.inspectCanonicalApp(incompatible, UI, PACK, "./ui.pack");
         check(!rejected.valid(), "UI binding absent from changed interface must reject");
         check(rejected.diagnostics().stream().anyMatch(value -> value.code().startsWith("UI")),
                 "cross-artifact rejection must retain Deal UI diagnostic");
