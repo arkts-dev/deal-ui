@@ -173,6 +173,28 @@ final class UiSemanticContext {
         String text="{"+String.join(", ",fields.entrySet().stream().map(e->quote(e.getKey())+": "+expression(e.getValue(),scope,tokens)).toList())+"}";
         contextual(text,core(expected),variables,span,code);
     }
+    void defaultValue(UiModel.Expr value,UiModel.TypeRef expected,String namespace,Map<String,UiModel.Token> tokens) {
+        var variables=new LinkedHashMap<String,Type>();
+        String text=defaultExpression(value,namespace,tokens,variables);
+        var ref=UiNominals.rename(expected,name->names.containsKey(namespace+name)?namespace+name:name);
+        contextual(text,core(ref),variables,value.span(),"UI2026");
+    }
+    private String defaultExpression(UiModel.Expr value,String namespace,Map<String,UiModel.Token> tokens,Map<String,Type> variables) {
+        if(value instanceof UiModel.PathExpr path) {
+            String key=String.join(".",path.parts());
+            if(!tokens.containsKey(key))key=namespace+key;
+            var token=tokens.get(key);
+            if(token==null)throw new UiDiagnostic("UI2026","Pack-default name must resolve to token",value.span().file(),value.span().line(),value.span().column());
+            String variable="uiToken"+variables.size();variables.put(variable,core(token.type()));return variable;
+        }
+        if(value instanceof UiModel.Literal literal) {
+            if(literal.value() instanceof List<?> elements)return "["+String.join(", ",elements.stream().map(e->defaultExpression((UiModel.Expr)e,namespace,tokens,variables)).toList())+"]";
+            if(literal.value() instanceof Map<?,?> fields)return "{"+String.join(", ",fields.entrySet().stream().map(e->quote((String)e.getKey())+": "+defaultExpression((UiModel.Expr)e.getValue(),namespace,tokens,variables)).toList())+"}";
+            return expression(value,Map.of(),Map.of());
+        }
+        if(value instanceof UiModel.Unary unary && unary.operator().equals("-"))return "-("+defaultExpression(unary.operand(),namespace,tokens,variables)+")";
+        throw new UiDiagnostic("UI2026","Invalid pack default expression",value.span().file(),value.span().line(),value.span().column());
+    }
     private void contextual(String text,Type expected,Map<String,Type> variables,UiModel.Span span,String code) {
         var checked=SourceAnalysis.checkFragment(new FragmentInput(span.file().toString(),text,FragmentKind.EXPRESSION,Optional.of(expected)),new FragmentContext(source,module,variables,Map.of()));
         var error=checked.snapshot().diagnostics().stream().filter(d->d.severity().equals("error")).findFirst();
