@@ -28,8 +28,29 @@ final class UiCheckedSource {
             String key=name.startsWith(".")?file.toAbsolutePath().normalize().getParent().resolve(name).normalize().toString():name;
             sources.put(key.endsWith(".deal") ? key : key + ".d.deal", text);
         });
-        collect(file.toAbsolutePath().normalize(), file.toAbsolutePath().normalize().toString(), source, sources, observed, UiSourceFiles.resolver(file,null),policy);
+        var origins = new LinkedHashMap<String,Path>();
+        var resolver = UiSourceFiles.resolver(file,null);
+        collect(file.toAbsolutePath().normalize(), file.toAbsolutePath().normalize().toString(), source, sources, observed, origins, resolver,policy);
         SourceSnapshot snapshot = SourceAnalysis.check(sources, CLOSED);
+        // Directory imports are resolved by core's filesystem resolver. Retain the
+        // selected physical provider and patch only compiler-issued import tokens
+        // before supplied-source checking, which intentionally performs no IO.
+        boolean rewritten = false;
+        for (var origin : origins.entrySet()) {
+            var imports = new LinkedHashMap<BindingRef,String>();
+            for (var imported : UiSourceFiles.imports(snapshot,origin.getKey()).entrySet()) {
+                if (!imported.getValue().modulePath().startsWith(".")) continue;
+                Path target = UiSourceFiles.resolve(resolver,origin.getValue(),imported.getValue());
+                String specifier = imported.getValue().modulePath();
+                Path direct = origin.getValue().resolveSibling(specifier.endsWith(".deal") ? specifier : specifier+".deal").normalize();
+                if (!direct.equals(target)) imports.put(imported.getKey(),UiSourceFiles.relative(origin.getValue(),target));
+            }
+            if (!imports.isEmpty()) {
+                sources.put(origin.getKey(),UiSourceFiles.imports(snapshot,origin.getKey(),imports));
+                rewritten = true;
+            }
+        }
+        if (rewritten) snapshot=SourceAnalysis.check(sources,CLOSED);
         if(snapshot.diagnostics().stream().anyMatch(d -> d.code().equals("E3005"))) {
             var diagnostic=snapshot.diagnostics().stream().filter(d -> d.code().equals("E3005")).findFirst().orElseThrow();
             throw new UiDiagnostic("UI1007",diagnostic.message(),file,diagnostic.range().startLine(),diagnostic.range().startColumn());
@@ -38,8 +59,9 @@ final class UiCheckedSource {
             throw UiDiagnostic.compilerBatch(snapshot.diagnostics(), file, source).withSources(observed);
         return snapshot;
     }
-    private static void collect(Path file,String module,String text,Map<String,String> sources,Map<String,String> observed,deal.module.SourceModuleResolver resolver,ImportPolicy policy) {
+    private static void collect(Path file,String module,String text,Map<String,String> sources,Map<String,String> observed,Map<String,Path> origins,deal.module.SourceModuleResolver resolver,ImportPolicy policy) {
         if(sources.putIfAbsent(module,text)!=null)return;
+        origins.put(module,file);
         observed.put(file.toString(),text);
         var parsed=new Parser(new Lexer(text,file.toString()).tokenize().tokens(),file.toString()).parse();
         for(var statement:parsed.program().statements())if(statement instanceof ImportDeclaration imported) {
@@ -55,9 +77,9 @@ final class UiCheckedSource {
                 // by the manifest's physical declaration filename. Keep external identities
                 // under their authoritative key; a host-0.d.deal path is not a module name.
                 String key=imported.modulePath();
-                if(key.startsWith("."))key=Path.of(module).resolveSibling(key).normalize().toString();
+                if(key.startsWith("."))key=target.toString();
                 if(!key.endsWith(".deal"))key+=target.toString().endsWith(".d.deal")?".d.deal":".deal";
-                collect(target,key,UiSourceFiles.read(target),sources,observed,resolver,policy);
+                collect(target,key,UiSourceFiles.read(target),sources,observed,origins,resolver,policy);
             }
         }
     }
