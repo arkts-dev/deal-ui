@@ -142,10 +142,14 @@ public final class UiChecker {
         UiModel.DealClass state = deal.classes().get(stateType);
         if (state == null) error("UI2004", "Unknown root state class '" + stateType + "'", root.span());
         if (!state.exported()) error("UI2004", "Root state class must be exported", root.span());
+        Set<String> packSpecifiers=Set.copyOf(packs.keySet());
         for (var view : views.values()) for (var parameter : view.parameters()) UiTypes.rename(parameter.type().name(), name -> {
-            if (name.contains(".") && deal.classes().containsKey(localType(name, aliases, dealFile, deal))
-                    && !deal.classes().get(localType(name, aliases, dealFile, deal)).exported())
-                error("UI2004", "View annotation names a non-exported class '" + name + "'", view.span());
+            if(name.contains(".")) {
+                String alias=name.substring(0,name.indexOf('.'));
+                if(aliases.containsKey(alias) && !packSpecifiers.contains(aliases.get(alias))
+                        && UiCheckedSource.annotation(checkedSource,dealFile.resolveSibling("ui-annotation.dealui"),Map.of(alias,aliases.get(alias)),name).missingExport())
+                    error("UI2004","View annotation names a non-exported class '"+name+"'",view.span());
+            }
             return name;
         });
 
@@ -752,7 +756,7 @@ public final class UiChecker {
         String alias=name.substring(0,name.indexOf('.'));
         if(!aliases.containsKey(alias))return name;
         return applicationTypes.computeIfAbsent(new AnnotationKey(name,Map.copyOf(aliases)),key->{
-            var selected=UiCheckedSource.annotation(checkedSource,dealFile.resolveSibling("ui-annotation.dealui"),Map.of(alias,aliases.get(alias)),name);
+            var selected=UiCheckedSource.annotation(checkedSource,dealFile.resolveSibling("ui-annotation.dealui"),Map.of(alias,aliases.get(alias)),name).type();
             if(selected instanceof Type.Class)for(String candidate:deal.classes().keySet())
                 if(Types.equals(selected,UiCheckedSource.localClass(checkedSource,dealFile,candidate)))return candidate;
             return name;

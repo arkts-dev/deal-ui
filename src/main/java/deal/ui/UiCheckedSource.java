@@ -56,7 +56,8 @@ final class UiCheckedSource {
         }
     }
     /** Resolve UI annotation spelling in a real import context, never by path/name equivalence. */
-    static Type annotation(SourceSnapshot base, Path file, Map<String,String> imports, String text) {
+    record Annotation(Type type,boolean missingExport) {}
+    static Annotation annotation(SourceSnapshot base, Path file, Map<String,String> imports, String text) {
         String module=file.toAbsolutePath().normalize()+".deal";
         var sources=new LinkedHashMap<String,String>();
         base.modules().forEach((key,value)->sources.put(key,value.source()));
@@ -67,9 +68,10 @@ final class UiCheckedSource {
         var declarations=SourceAnalysis.check(sources,CLOSED);
         var result=SourceAnalysis.checkFragment(new FragmentInput(file.toString(),text,FragmentKind.TYPE,Optional.empty()),
             new FragmentContext(declarations,module,Map.of(),Map.of()));
-        if(result.snapshot().diagnostics().stream().anyMatch(d->d.severity().equals("error")))return Type.Error.INSTANCE;
+        if(result.snapshot().diagnostics().stream().anyMatch(d->d.severity().equals("error")))
+            return new Annotation(Type.Error.INSTANCE,result.snapshot().diagnostics().stream().anyMatch(d->d.facts().reason().equals("module.export-missing")));
         Object root=result.snapshot().node(result.root().orElseThrow());
-        return result.snapshot().modules().get(module).checks().selections().annotations().getOrDefault(root,Type.Error.INSTANCE);
+        return new Annotation(result.snapshot().modules().get(module).checks().selections().annotations().getOrDefault(root,Type.Error.INSTANCE),false);
     }
     static Type localClass(SourceSnapshot source, Path file, String name) {
         for(var reference:source.references()) if(reference.kind()==ReferenceKind.DECLARATION && reference.occurrence().module().equals(file.toAbsolutePath().normalize().toString()) && reference.target().isPresent()) {
