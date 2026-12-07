@@ -30,6 +30,9 @@ public final class UiRootTypeTest {
             var checked=checker.check(directory.resolve("view.dealui"),UiParser.parseViews(directory.resolve("view.dealui"),view),app,checker.parseDeal(app,logic),Map.of("./pack",UiParser.parsePack(directory.resolve("pack"),pack)));
             if(!checked.rootStateType().equals("State"))throw new AssertionError("Root alias not selected: "+specifier);
         }
+        String unqualified="import * as ui from \"./pack\";\n// @ui-root\nexport view Root(state: State): View {ui.Empty()}";
+        var unqualifiedChecker=new UiChecker();
+        unqualifiedChecker.check(directory.resolve("view.dealui"),UiParser.parseViews(directory.resolve("view.dealui"),unqualified),app,unqualifiedChecker.parseDeal(app,logic),Map.of("./pack",UiParser.parsePack(directory.resolve("pack"),pack)));
         java.nio.file.Files.writeString(directory.resolve("other.deal"),"export class State {n: number;}");
         for(String specifier:new String[]{"./other","./missing"}) {
             String view="import * as renamed from \""+specifier+"\";import * as ui from \"./pack\";\n// @ui-root\nexport view Root(state: renamed.State): View {ui.Empty()}";

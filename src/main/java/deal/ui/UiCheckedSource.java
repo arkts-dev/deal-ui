@@ -58,14 +58,18 @@ final class UiCheckedSource {
     /** Resolve UI annotation spelling in a real import context, never by path/name equivalence. */
     record Annotation(Type type,boolean missingExport) {}
     static Annotation annotation(SourceSnapshot base, Path file, Map<String,String> imports, String text) {
-        String module=file.toAbsolutePath().normalize()+".deal";
-        var sources=new LinkedHashMap<String,String>();
-        base.modules().forEach((key,value)->sources.put(key,value.source()));
-        StringBuilder context=new StringBuilder();
-        imports.forEach((alias,path)->context.append("import * as ").append(alias).append(" from ")
-            .append(UiSemanticContext.quote(path)).append(";\n"));
-        sources.put(module,context.toString());
-        var declarations=SourceAnalysis.check(sources,CLOSED);
+        String module=file.toAbsolutePath().normalize().toString();
+        SourceSnapshot declarations=base;
+        if(!imports.isEmpty()) {
+            module=file.toAbsolutePath().normalize()+".ui-annotation.deal";
+            var sources=new LinkedHashMap<String,String>();
+            base.modules().forEach((key,value)->sources.put(key,value.source()));
+            StringBuilder context=new StringBuilder();
+            imports.forEach((alias,path)->context.append("import * as ").append(alias).append(" from ")
+                .append(UiSemanticContext.quote(path)).append(";\n"));
+            sources.put(module,context.toString());
+            declarations=SourceAnalysis.check(sources,CLOSED);
+        }
         var result=SourceAnalysis.checkFragment(new FragmentInput(file.toString(),text,FragmentKind.TYPE,Optional.empty()),
             new FragmentContext(declarations,module,Map.of(),Map.of()));
         if(result.snapshot().diagnostics().stream().anyMatch(d->d.severity().equals("error")))

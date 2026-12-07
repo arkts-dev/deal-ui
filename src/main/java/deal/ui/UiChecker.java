@@ -752,11 +752,14 @@ public final class UiChecker {
     }
 
     private String localType(String name, Map<String, String> aliases, Path dealFile, UiModel.DealModule deal) {
-        if (!name.contains(".")) return name; // application-scope spelling; eligibility is checked by the caller
-        String alias=name.substring(0,name.indexOf('.'));
-        if(!aliases.containsKey(alias))return name;
         return applicationTypes.computeIfAbsent(new AnnotationKey(name,Map.copyOf(aliases)),key->{
-            var selected=UiCheckedSource.annotation(checkedSource,dealFile.resolveSibling("ui-annotation.dealui"),Map.of(alias,aliases.get(alias)),name).type();
+            Map<String,String> imports=Map.of();
+            if(name.contains(".")) {
+                String alias=name.substring(0,name.indexOf('.'));
+                if(!aliases.containsKey(alias))return name;
+                imports=Map.of(alias,aliases.get(alias));
+            }
+            var selected=UiCheckedSource.annotation(checkedSource,dealFile,imports,name).type();
             if(selected instanceof Type.Class)for(String candidate:deal.classes().keySet())
                 if(Types.equals(selected,UiCheckedSource.localClass(checkedSource,dealFile,candidate)))return candidate;
             return name;
