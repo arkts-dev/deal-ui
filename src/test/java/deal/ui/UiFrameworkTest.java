@@ -86,6 +86,7 @@ public final class UiFrameworkTest {
         typedPayloadContracts(root, outputs, compiler);
         dependencyStaging(root, outputs);
         rootDirectoryImport(outputs, compiler);
+        escapedPackMetadata(outputs, compiler);
         presentationValues(outputs, compiler);
         callbackValueCapture(root, outputs, compiler);
         computedPropLowering(outputs, compiler);
@@ -95,6 +96,21 @@ public final class UiFrameworkTest {
         fractionalKeys(outputs, compiler);
         compileSemanticExamples(root, outputs, compiler);
         System.out.println("Passed: " + passed);
+    }
+
+    private static void escapedPackMetadata(Path outputs, UiCompiler compiler) throws Exception {
+        Path fixture = outputs.resolve("escaped-metadata");
+        Files.createDirectories(fixture);
+        String version = "v1\nv2\r\t\b\f\"\\";
+        Files.writeString(fixture.resolve("app.deal"), "export class State {} export function initialState(): State {return {};}");
+        Files.writeString(fixture.resolve("pack.dealui-pack"), "pack version " + UiSemanticContext.quote(version) + "; export class Props {} export component Empty(props: Props): View {capability \"renderer.test.empty\";}");
+        Files.writeString(fixture.resolve("view.dealui"), "import * as app from \"./app\"; import * as ui from \"./pack.dealui-pack\";\n// @ui-root\nexport view Root(state: app.State): View {ui.Empty()}");
+        var result = compiler.compile(fixture.resolve("view.dealui"), outputs.resolve("escaped-metadata-output"), UiCompiler.Target.PORTABLE);
+        compiler.build(result, runtimeClasses());
+        try (var loader = new java.net.URLClassLoader(new java.net.URL[]{result.outputDirectory().resolve("classes").toUri().toURL()}, UiPortableBridge.class.getClassLoader())) {
+            var bridge = (UiPortableBridge) loader.loadClass(result.bridgeClass()).getConstructor().newInstance();
+            check(version.equals(bridge.checkedMetadata().packVersions().get("./pack.dealui-pack")), "generated Java metadata preserves decoded control characters, quotes and slashes");
+        }
     }
 
     private static void rootDirectoryImport(Path outputs, UiCompiler compiler) throws Exception {
