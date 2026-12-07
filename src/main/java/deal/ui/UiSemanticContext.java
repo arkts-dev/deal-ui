@@ -282,21 +282,59 @@ final class UiSemanticContext {
         return result;
     }
     String expression(UiModel.Expr expr,Map<String,UiModel.TypeRef> scope,Map<String,UiModel.Token> tokens) {
+        return printExpression(expressionNode(expr,scope,tokens));
+    }
+    private ExpressionNode expressionNode(UiModel.Expr expr,Map<String,UiModel.TypeRef> scope,Map<String,UiModel.Token> tokens) {
+        Span span=Span.synthetic("ui-expression");
         if(expr instanceof UiModel.PathExpr p) {
             String key=String.join(".",p.parts());var token=tokens.get(key);
-            if(token!=null)return expression(token.value(),scope,tokens);
-            return path(key,scope);
+            if(token!=null) {
+                String namespace=key.substring(0,key.lastIndexOf('.')+1);
+                var localTokens=new LinkedHashMap<>(tokens);
+                tokens.forEach((name,value)-> { if(name.startsWith(namespace))localTokens.put(name.substring(namespace.length()),value); });
+                return expressionNode(token.value(),scope,localTokens);
+            }
+            return pathNode(p.parts(),scope);
         }
         if(expr instanceof UiModel.Literal literal) {
-            if(literal.value() instanceof String text)return quote(text);
-            return String.valueOf(literal.value());
+            Object value=literal.value();
+            if(value instanceof List<?> elements)return new ArrayLiteralExpr(span,elements.stream().map(e->expressionNode((UiModel.Expr)e,scope,tokens)).toList());
+            if(value instanceof Map<?,?> fields)return new ObjectLiteralExpr(span,fields.entrySet().stream().map(e->new Property(span,(String)e.getKey(),expressionNode((UiModel.Expr)e.getValue(),scope,tokens))).toList());
+            LiteralValue leaf=value==null?new LiteralValue.NullLiteral():value instanceof String text?new LiteralValue.StringLiteral(text):value instanceof Boolean flag?new LiteralValue.BooleanLiteral(flag):new LiteralValue.NumberLiteral(((Number)value).doubleValue());
+            return new LiteralExpr(span,leaf);
         }
-        if(expr instanceof UiModel.Unary unary)return unary.operator()+"("+expression(unary.operand(),scope,tokens)+")";
-        if(expr instanceof UiModel.Binary binary)return "("+expression(binary.left(),scope,tokens)+" "+binary.operator()+" "+expression(binary.right(),scope,tokens)+")";
+        if(expr instanceof UiModel.Unary unary)return new UnaryExpr(span,switch(unary.operator()) {
+            case "!" -> UnaryOp.NOT; case "-" -> UnaryOp.NEG;
+            default -> throw new IllegalArgumentException("Unsupported UI unary operator: "+unary.operator());
+        },expressionNode(unary.operand(),scope,tokens));
+        if(expr instanceof UiModel.Binary binary)return new BinaryExpr(span,expressionNode(binary.left(),scope,tokens),switch(binary.operator()) {
+            case "+" -> BinaryOp.ADD; case "-" -> BinaryOp.SUB; case "*" -> BinaryOp.MUL; case "/" -> BinaryOp.DIV; case "%" -> BinaryOp.REM; case "**" -> BinaryOp.POW;
+            case "===" -> BinaryOp.EQ; case "!==" -> BinaryOp.NEQ; case "<" -> BinaryOp.LT; case "<=" -> BinaryOp.LTE; case ">" -> BinaryOp.GT; case ">=" -> BinaryOp.GTE;
+            case "&&" -> BinaryOp.AND; case "||" -> BinaryOp.OR; case "??" -> BinaryOp.COALESCE;
+            default -> throw new IllegalArgumentException("Unsupported UI binary operator: "+binary.operator());
+        },expressionNode(binary.right(),scope,tokens));
         if(expr instanceof UiModel.Has has) {
-            var parts=has.path().parts();return "Object.hasOwn("+path(String.join(".",parts.subList(0,parts.size()-1)),scope)+", "+quote(parts.getLast())+")";
+            var parts=has.path().parts();
+            return new CallExpr(span,new MemberAccessExpr(span,new IdentifierExpr(span,"Object"),"hasOwn"),List.of(pathNode(parts.subList(0,parts.size()-1),scope),new LiteralExpr(span,new LiteralValue.StringLiteral(parts.getLast()))));
         }
         throw new IllegalArgumentException("UI actions require event context");
+    }
+    private ExpressionNode pathNode(List<String> parts,Map<String,UiModel.TypeRef> scope) {
+        Span span=Span.synthetic("ui-expression");
+        ExpressionNode result=new IdentifierExpr(span,parts.getFirst());
+        String prefix=parts.getFirst();
+        for(int i=1;i<parts.size();i++) {
+            prefix+="."+parts.get(i);
+            result=new MemberAccessExpr(span,result,parts.get(i));
+            if(scope.containsKey(prefix)) {
+                var type=scope.get(prefix);
+                result=new AssertionExpr(span,result,UiTypes.parse(type.sourceType(UiTypes.rename(type.name(),this::spelling))));
+            }
+        }
+        return result;
+    }
+    private static String printExpression(ExpressionNode expression) {
+        return SourcePrinter.print(new ProgramNode(expression.span(),List.of(new ExpressionStatement(expression.span(),expression)))).source().trim().replaceFirst(";$","");
     }
     static String quote(String text) {
         return SourcePrinter.print(new ProgramNode(Span.synthetic("ui-string"),List.of(new ExpressionStatement(Span.synthetic("ui-string"),new LiteralExpr(Span.synthetic("ui-string"),new LiteralValue.StringLiteral(text)))))).source().trim().replaceFirst(";$","");
