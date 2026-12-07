@@ -85,6 +85,7 @@ public final class UiFrameworkTest {
         expect("UI2013", source(root).replace("spacing: ui.spaceMd", "spacing: null"));
         typedPayloadContracts(root, outputs, compiler);
         dependencyStaging(root, outputs);
+        rootDirectoryImport(outputs, compiler);
         presentationValues(outputs, compiler);
         callbackValueCapture(root, outputs, compiler);
         computedPropLowering(outputs, compiler);
@@ -94,6 +95,18 @@ public final class UiFrameworkTest {
         fractionalKeys(outputs, compiler);
         compileSemanticExamples(root, outputs, compiler);
         System.out.println("Passed: " + passed);
+    }
+
+    private static void rootDirectoryImport(Path outputs, UiCompiler compiler) throws Exception {
+        Path fixture = outputs.resolve("root-directory");
+        Files.createDirectories(fixture.resolve("app"));
+        Files.writeString(fixture.resolve("app/index.deal"), "export class State {} export function initialState(): State {return {};}");
+        Files.writeString(fixture.resolve("pack.dealui-pack"), "export class Props {} export component Empty(props: Props): View {capability \"renderer.test.empty\";}");
+        Files.writeString(fixture.resolve("view.dealui"), "import * as app from \"./app\"; import * as ui from \"./pack\";\n// @ui-root\nexport view Root(state: app.State): View {ui.Empty()}");
+        var result = compiler.compile(fixture.resolve("view.dealui"), outputs.resolve("root-directory-output"), UiCompiler.Target.PORTABLE);
+        check(result.dealSource().equals(fixture.resolve("app/index.deal")), "root application import uses core directory-index resolution");
+        compiler.build(result, runtimeClasses());
+        check(Files.isRegularFile(result.outputDirectory().resolve("classes/" + result.bridgeClass() + ".class")), "directory-import bundle builds");
     }
 
     private static void numericLiteralRoundTrip(Path root) {

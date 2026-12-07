@@ -47,8 +47,24 @@ public final class UiCompiler {
         Map<String, UiModel.PackModule> packs = new LinkedHashMap<>();
         Map<String, Path> packFiles = new LinkedHashMap<>();
         Path deal = null;
+        var sourceResolver = UiSourceFiles.resolver(view, frameworkRoot);
         for (UiModel.Import imported : views.imports()) {
-            Path resolved = resolve(view.getParent(), imported.specifier());
+            Path exact = view.resolveSibling(imported.specifier()).normalize();
+            Path resolved;
+            if (Files.isRegularFile(exact) && exact.toString().endsWith(".dealui-pack")) {
+                resolved = exact;
+            } else {
+                var span = imported.span();
+                var declaration = new ImportDeclaration(new deal.ast.Span(view.toString(), span.line(), span.column(), span.endLine(), span.endColumn()), imported.alias(), imported.specifier());
+                var resolution = UiSourceFiles.resolution(sourceResolver, view, declaration);
+                if (resolution instanceof deal.module.SourceModuleResolver.ResolveResult.Resolved selected) {
+                    resolved = Path.of(selected.location().normalizedSourcePath());
+                } else {
+                    Path pack = Path.of(exact + ".dealui-pack");
+                    if (Files.isRegularFile(pack)) resolved = pack;
+                    else throw UiDiagnostic.compilerBatch(List.of(((deal.module.SourceModuleResolver.ResolveResult.Failure) resolution).diagnostic()), view, views.source());
+                }
+            }
             if (resolved.toString().endsWith(".dealui-pack")) {
                 packs.put(imported.specifier(), UiParser.parsePack(resolved, Files.readString(resolved)));
                 packFiles.put(imported.specifier(), resolved);
@@ -205,7 +221,6 @@ public final class UiCompiler {
         return root == null ? source.getFileName().toString() : root.prefix() + "/" + root.path().relativize(source).toString().replace(java.io.File.separatorChar, '/');
     }
 
-    private Path resolve(Path parent, String specifier) { Path path = parent.resolve(specifier).normalize(); if (Files.isRegularFile(path)) return path; if (Files.isRegularFile(Path.of(path + ".deal"))) return Path.of(path + ".deal"); if (Files.isRegularFile(Path.of(path + ".dealui-pack"))) return Path.of(path + ".dealui-pack"); return path; }
     private record ApprovedRoot(Path path, String prefix) {}
     private void run(List<String> command, Path directory, String label) throws IOException, InterruptedException { Process process = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true).start(); String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8); int exit = process.waitFor(); if (exit != 0) throw new IOException(label + " failed (" + exit + "):\n" + output); }
     private String stripSuffix(String value, String suffix) { return value.endsWith(suffix) ? value.substring(0, value.length() - suffix.length()) : value; }

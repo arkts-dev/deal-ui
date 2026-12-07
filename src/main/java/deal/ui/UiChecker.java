@@ -37,7 +37,7 @@ public final class UiChecker {
     private final Map<String, String> declarations = new LinkedHashMap<>();
     private deal.amend.SourceSnapshot checkedSource;
     private Path applicationFile;
-    private record AnnotationKey(String name,Map<String,String> imports) {}
+    private record AnnotationKey(String name,Map<String,String> imports,Path context) {}
     private final Map<AnnotationKey,String> applicationTypes=new LinkedHashMap<>();
     private final Map<String,Type.Func> handlerTypes=new LinkedHashMap<>();
     private final Map<String,Type> handlerTypeKeys=new LinkedHashMap<>();
@@ -113,13 +113,13 @@ public final class UiChecker {
             var names = aliases(pack.imports());
             for (String name : deal.classes().keySet()) {
                 String qualified = imported.alias() + "." + name;
-                if (localType(qualified, names, dealFile, deal).equals(name)) typeNames.put(qualified, name);
+                if (localType(qualified, names, dealFile, deal, imported.span().file()).equals(name)) typeNames.put(qualified, name);
             }
         }
         for (UiModel.Import imported : viewModule.imports()) {
             if (!packs.containsKey(imported.specifier())) for (String name : deal.classes().keySet()) {
                 String qualified = imported.alias() + "." + name;
-                if (localType(qualified, aliases, dealFile, deal).equals(name)) typeNames.put(qualified, name);
+                if (localType(qualified, aliases, dealFile, deal, viewFile).equals(name)) typeNames.put(qualified, name);
             }
         }
         UiModel.View root = null;
@@ -138,7 +138,7 @@ public final class UiChecker {
         if (rootType.array() || rootType.nullish())
             throw mismatch("UI2004", "Root state parameter requires a nonnullable nominal class", root.span(),
                     rootType.name(), typeText(rootType));
-        String stateType = localType(rootType.name(), aliases, dealFile, deal);
+        String stateType = localType(rootType.name(), aliases, dealFile, deal, viewFile);
         UiModel.DealClass state = deal.classes().get(stateType);
         if (state == null) error("UI2004", "Unknown root state class '" + stateType + "'", root.span());
         if (!state.exported()) error("UI2004", "Root state class must be exported", root.span());
@@ -147,7 +147,7 @@ public final class UiChecker {
             if(name.contains(".")) {
                 String alias=name.substring(0,name.indexOf('.'));
                 if(aliases.containsKey(alias) && !packSpecifiers.contains(aliases.get(alias))
-                        && UiCheckedSource.annotation(checkedSource,dealFile.resolveSibling("ui-annotation.dealui"),Map.of(alias,aliases.get(alias)),name).missingExport())
+                        && UiCheckedSource.annotation(checkedSource,viewFile,Map.of(alias,aliases.get(alias)),name).missingExport())
                     error("UI2004","View annotation names a non-exported class '"+name+"'",view.span());
             }
             return name;
@@ -751,15 +751,15 @@ public final class UiChecker {
         return result;
     }
 
-    private String localType(String name, Map<String, String> aliases, Path dealFile, UiModel.DealModule deal) {
-        return applicationTypes.computeIfAbsent(new AnnotationKey(name,Map.copyOf(aliases)),key->{
+    private String localType(String name, Map<String, String> aliases, Path dealFile, UiModel.DealModule deal, Path importContext) {
+        return applicationTypes.computeIfAbsent(new AnnotationKey(name,Map.copyOf(aliases),importContext),key->{
             Map<String,String> imports=Map.of();
             if(name.contains(".")) {
                 String alias=name.substring(0,name.indexOf('.'));
                 if(!aliases.containsKey(alias))return name;
                 imports=Map.of(alias,aliases.get(alias));
             }
-            var selected=UiCheckedSource.annotation(checkedSource,dealFile,imports,name).type();
+            var selected=UiCheckedSource.annotation(checkedSource,imports.isEmpty()?dealFile:importContext,imports,name).type();
             if(selected instanceof Type.Class)for(String candidate:deal.classes().keySet())
                 if(Types.equals(selected,UiCheckedSource.localClass(checkedSource,dealFile,candidate)))return candidate;
             return name;
