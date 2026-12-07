@@ -339,7 +339,6 @@ final class UiDealGenerator {
                     .append(" = bindings.").append(capture.getKey()).append(" as ").append(qualifiedType(capture.getValue(), moduleName(program.dealSource()))).append(";\n");
             }
             out.append("  return { slot: ").append(entry.getKey()).append(", nominal").append(id).append(": {");
-            UiModel.DealClass declaration = program.deal().classes().get(simple(action.name()));
             boolean first = true;
             for (Map.Entry<String, UiModel.Expr> field : action.fields().entrySet()) {
                 if (!first) out.append(", ");
@@ -348,7 +347,6 @@ final class UiDealGenerator {
                 if (containsPayload(field.getValue())) out.append(payloadExpr(field.getValue()));
                 else out.append(expr(field.getValue(), moduleName(program.dealSource())));
             }
-            for (var field : declaration.fields().values()) if (!field.optional() && !action.fields().containsKey(field.name())) throw new IllegalStateException("Missing action field " + field.name());
             out.append("} };\n}\n\n");
         }
     }

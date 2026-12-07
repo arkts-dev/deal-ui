@@ -444,15 +444,12 @@ public final class UiChecker {
             String name = typeNames.getOrDefault(action.name(), action.name());
             UiModel.DealClass declaration = deal.classes().get(name);
             if (declaration == null || !declaration.exported()) error("UI2018", "Unknown or non-exported nominal action '" + name + "'", action.span());
-            for (var field : declaration.fields().values()) if (!field.optional() && !action.fields().containsKey(field.name()))
-                error("UI2030", "Missing required action field '" + field.name() + "'", action.span());
-            for (String field : action.fields().keySet()) if (!declaration.fields().containsKey(field))
-                error("UI2030", "Unknown action field '" + field + "'", action.span());
             Map<String, UiModel.TypeRef> actionScope = new LinkedHashMap<>(scope);
             if (event != null && event.payload() != null) actionScope.put("payload", event.payload());
-            for (Map.Entry<String, UiModel.Expr> field : action.fields().entrySet()) {
-                checkAssignable(type(field.getValue(), actionScope, deal, packClasses, tokens, aliases, actions, null), declaration.fields().get(field.getKey()).type(), field.getValue().span());
-            }
+            // Retain declarative path/admission restrictions and recorded expression facts;
+            // only the contextual construction decides field presence and compatibility.
+            for(var value:action.fields().values())type(value,actionScope,deal,packClasses,tokens,aliases,actions,null);
+            validateActionConstruction(action, name, actionScope, tokens);
             actions.add(name);
             return primitive("Action");
         }
@@ -763,6 +760,9 @@ public final class UiChecker {
             if(!Types.equals(signature.paramTypes().get(0),state)||!Types.equals(signature.returnType(),state))error("UI2036","Update input and result must match root state '"+stateType+"'",handler.span());
         }
         for(var handler:effects.values())if(!Types.equals(handlerSignature(handler.name()).paramTypes().get(0),state))error("UI2036","Effect state must match root state '"+stateType+"'",handler.span());
+    }
+    private void validateActionConstruction(UiModel.Action action,String name,Map<String,UiModel.TypeRef> scope,Map<String,UiModel.Token> tokens) {
+        semantics.construction(action.fields(),primitive(name),scope,tokens,action.span(),"UI2030");
     }
     private UiModel.TypeRef qualifyPackType(UiModel.TypeRef type, String alias, UiModel.PackModule pack) {
         return UiNominals.rename(type, name -> pack.classes().containsKey(name) ? alias + "." + name : name);

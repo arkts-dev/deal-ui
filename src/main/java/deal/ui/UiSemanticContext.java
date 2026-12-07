@@ -167,6 +167,21 @@ final class UiSemanticContext {
         Object selected=checked.snapshot().modules().get(module).checks().selections().members().get(member);
         return selected instanceof ClassField declaration && declaration.optional();
     }
+    void construction(Map<String,UiModel.Expr> fields,UiModel.TypeRef expected,Map<String,UiModel.TypeRef> scope,Map<String,UiModel.Token> tokens,UiModel.Span span,String code) {
+        var variables=new LinkedHashMap<String,Type>();
+        scope.forEach((name,type)->{if(!name.contains("."))variables.put(name,core(type));});
+        String text="{"+String.join(", ",fields.entrySet().stream().map(e->quote(e.getKey())+": "+expression(e.getValue(),scope,tokens)).toList())+"}";
+        contextual(text,core(expected),variables,span,code);
+    }
+    private void contextual(String text,Type expected,Map<String,Type> variables,UiModel.Span span,String code) {
+        var checked=SourceAnalysis.checkFragment(new FragmentInput(span.file().toString(),text,FragmentKind.EXPRESSION,Optional.of(expected)),new FragmentContext(source,module,variables,Map.of()));
+        var error=checked.snapshot().diagnostics().stream().filter(d->d.severity().equals("error")).findFirst();
+        if(error.isPresent()) {
+            var diagnostic=error.orElseThrow();
+            String mapped=code.equals("UI2030") && !Set.of("E4001","E4002").contains(diagnostic.code())?"UI2031":code;
+            throw new UiDiagnostic(mapped,diagnostic.message(),span.file(),span.line(),span.column(),span.endLine(),span.endColumn(),diagnostic.facts().expected(),diagnostic.facts().actual()).withFacts(diagnostic.facts());
+        }
+    }
     private static void expressionValid(SourceSnapshot snapshot,UiModel.Expr expression) {
         var error=snapshot.diagnostics().stream().filter(d->d.severity().equals("error")).findFirst();
         if(error.isPresent() && expression instanceof UiModel.Binary binary && error.get().facts().operator()!=null) {

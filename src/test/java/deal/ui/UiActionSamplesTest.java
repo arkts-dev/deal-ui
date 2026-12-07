@@ -25,6 +25,12 @@ public final class UiActionSamplesTest {
         Process node = new ProcessBuilder("node", "-e", "const e=require(process.argv[1]),a=e.checkAction_0.$f();require('node:assert/strict').equal(require(process.argv[1].replace('entry.js','deal/runtime.js')).has(a.nominal0,'n'),false);e.nextState.$f(e.bridgeInitialState.$f(),a);",
                 project.resolve("out/entry.js").toString()).inheritIO().start();
         if (node.waitFor() != 0) throw new AssertionError("Synthetic action execution failed");
-        System.out.println("UiActionSamplesTest: optional/unknown/Record action compiles and executes");
+        String checkedLogic="export class State {} export class Go {required: number | null; optional?: number;}\n// @ui-update\nexport function go(state: State, action: Go): State {return state;}";
+        for(String[] invalid:new String[][]{{"", "UI2030"},{"required: null, extra: 1","UI2030"},{"required: \"wrong\"","UI2031"},{"required: null, optional: null","UI2031"}}) {
+            var checker=new UiChecker();
+            String candidate=view.substring(0,view.indexOf("ui.Button"))+"ui.Button(click: action app.Go {"+invalid[0]+"})}";
+            UiCoreParityTest.expect(invalid[1],()->checker.check(project.resolve("view.dealui"),UiParser.parseViews(project.resolve("view.dealui"),candidate),project.resolve("app.deal"),checker.parseDeal(project.resolve("app.deal"),checkedLogic),Map.of("./pack",UiParser.parsePack(project.resolve("pack"),pack))));
+        }
+        System.out.println("UiActionSamplesTest: core contextual fields and optional/unknown/Record execution");
     }
 }
