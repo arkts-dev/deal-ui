@@ -154,9 +154,9 @@ export view Counter(state: app.CounterState): View {
 
 ## Handlers
 
-Handlers are `sync (S,A)->S` and `async (S,A)->B`. Every reachable action has one update and at most one effect. A DEAL handler directive is a standalone line comment followed only by whitespace before the outer declaration, including its `export` token.
+Handlers are `sync (S,A)->S` and `async (S,A)->B`. Every reachable action has one update and at most one effect. Handler directives are standalone line comments immediately preceding the entire declaration, including `export`, with only whitespace in between.
 
-An effect policy without a matching effect may return only command literals with a statically known `none` or `cancel` operation. A dynamic or otherwise unproven return requires a matching effect.
+A policy without a matching effect must be statically proven not to start one.
 
 ```deal
 import * as api from "platform/counter";
@@ -175,6 +175,10 @@ export class CounterState {
   loading: boolean ;
   message: string ;
   items: Item[] ;
+}
+
+export function initialState(): CounterState {
+  return { count: 0, loading: false, message: "", items: [] };
 }
 
 export class IncrementRequested {}
