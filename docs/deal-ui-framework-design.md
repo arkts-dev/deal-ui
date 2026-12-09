@@ -154,7 +154,7 @@ export view Counter(state: app.CounterState): View {
 
 ## Handlers
 
-Handlers are `sync (S,A)->S` and `async (S,A)->B`. Every reachable action has one update and at most one effect.
+Handlers are `sync (S,A)->S` and `async (S,A)->B`. Every reachable action has one update and at most one effect. A DEAL handler directive is a standalone line comment followed only by whitespace before the outer declaration, including its `export` token.
 
 ```deal
 import * as api from "platform/counter";

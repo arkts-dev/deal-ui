@@ -1,5 +1,6 @@
 package deal.ui;
 
+import deal.amend.ModuleComments;
 import deal.ast.ArrayType;
 import deal.ast.ClassDeclaration;
 import deal.ast.ClassField;
@@ -17,8 +18,6 @@ import deal.ast.QualifiedType;
 import deal.ast.ReturnStatement;
 import deal.ast.StatementNode;
 import deal.ast.TypeNode;
-import deal.lexer.Lexer;
-import deal.parser.Parser;
 import deal.semantic.CanonicalTypeText;
 import deal.types.Type;
 import deal.types.Types;
@@ -791,7 +790,14 @@ public final class UiChecker {
         Map<String, UiModel.DealClass> classes = new LinkedHashMap<>();
         List<FunctionDeclaration> functions = new ArrayList<>();
         Set<String> exported = new LinkedHashSet<>();
+        var directives = new LinkedHashMap<String, String>();
+        var outerSpans = new LinkedHashMap<String, UiModel.Span>();
+        var comments = ModuleComments.lines(source, file.toString());
+        int commentIndex = 0;
         for (StatementNode statement : program.statements()) {
+            var outer = statement.span();
+            int start = outer.startScalarOffset();
+            while (commentIndex < comments.size() && comments.get(commentIndex).end() <= start) commentIndex++;
             boolean isExported = statement instanceof ExportDeclaration;
             StatementNode declaration = isExported ? ((ExportDeclaration) statement).declaration() : statement;
             if (declaration instanceof ClassDeclaration clazz) {
@@ -801,16 +807,28 @@ public final class UiChecker {
             } else if (declaration instanceof FunctionDeclaration function) {
                 functions.add(function);
                 if (isExported) exported.add(function.name());
+                outerSpans.put(function.name(), span(file, outer.startLine(), outer.startColumn()));
+                if (commentIndex > 0) {
+                    var comment = comments.get(commentIndex - 1);
+                    if (source.substring(comment.end(), start).isBlank()) {
+                        String marker = comment.text().stripTrailing();
+                        switch (marker) {
+                            case "// @ui-update", "// @ui-effect", "// @ui-effect-policy", "// @ui-effect-failure" ->
+                                directives.put(function.name(), marker.substring(4));
+                            default -> { }
+                        }
+                    }
+                }
             }
         }
         Map<String, UiModel.DealFunction> functionInfo = new LinkedHashMap<>();
         for (FunctionDeclaration function : functions) {
             List<UiModel.TypeRef> parameters = function.params().stream().map(parameter -> type(parameter.type(), false)).toList();
-            functionInfo.put(function.name(), new UiModel.DealFunction(function.name(), parameters, type(function.returnType(), false), exported.contains(function.name()), function.isAsync(), span(file, function.span().startLine(), function.span().startColumn())));
+            functionInfo.put(function.name(), new UiModel.DealFunction(function.name(), parameters, type(function.returnType(), false), exported.contains(function.name()), function.isAsync(), outerSpans.get(function.name())));
         }
         List<UiModel.Handler> handlers = new ArrayList<>();
         for (FunctionDeclaration function : functions) {
-            String directive = directiveBefore(source, function.span().startLine());
+            String directive = directives.get(function.name());
             if (directive == null) continue;
             boolean failure = directive.equals("ui-effect-failure");
             int parameters = failure ? 3 : 2;
@@ -824,7 +842,7 @@ public final class UiChecker {
             var signature=functionSignature(function.name());
             if(failure && !Types.equals(signature.paramTypes().get(2),Type.String.INSTANCE))throw new UiDiagnostic("UI2044","Effect failure mapper message parameter must be string",file,function.span().startLine(),function.span().startColumn());
             if(!effect && !policy && !Types.equals(signature.paramTypes().get(0),signature.returnType()))throw new UiDiagnostic("UI2036","Update must return root state",file,function.span().startLine(),function.span().startColumn());
-            handlers.add(new UiModel.Handler(function.name(), state, action, returned, directive, directive.equals("ui-effect-policy") && policyMayStart(function.body()), span(file, function.span().startLine(), function.span().startColumn())));
+            handlers.add(new UiModel.Handler(function.name(), state, action, returned, directive, directive.equals("ui-effect-policy") && policyMayStart(function.body()), outerSpans.get(function.name())));
         }
         var imports = new LinkedHashMap<String, String>();
         for (StatementNode statement : program.statements()) if (statement instanceof deal.ast.ImportDeclaration i) imports.put(i.alias(), i.modulePath());
@@ -862,20 +880,6 @@ public final class UiChecker {
         deal.ast.Either<IfStatement, Block> branch = conditional.elseBranch().get();
         if (branch instanceof deal.ast.Either.Left<IfStatement, Block> left) return conditionalMayStart(left.value());
         return policyMayStart(((deal.ast.Either.Right<IfStatement, Block>) branch).value());
-    }
-
-    private String directiveBefore(String source, int declarationLine) {
-        String[] lines = source.split("\\R", -1);
-        for (int line = declarationLine - 2; line >= 0; line--) {
-            String value = lines[line].trim();
-            if (value.isEmpty()) continue;
-            if (value.equals("// @ui-update")) return "ui-update";
-            if (value.equals("// @ui-effect")) return "ui-effect";
-            if (value.equals("// @ui-effect-policy")) return "ui-effect-policy";
-            if (value.equals("// @ui-effect-failure")) return "ui-effect-failure";
-            return null;
-        }
-        return null;
     }
 
     private UiModel.TypeRef type(TypeNode type, boolean optional) {

@@ -8,9 +8,9 @@ public final class UiSourceGenerator {
     public record Result(String source, String augmentation, UiModel.CheckedProgram checked) {}
     private UiSourceGenerator() {}
 
-    /** Remove framework directives only after checking, before core backend compilation. */
+    /** Core accepts the original source; framework directives are ordinary comments. */
     public static String compilerSource(String source) {
-        return DealUiDealSource.parserSource(source);
+        return source;
     }
 
     public static Result generate(Path viewPath, String viewSource, Path dealPath, String dealSource,

@@ -535,10 +535,9 @@ public final class CanonicalCompiler {
 
     private static boolean markerInsideRange(String source, DiagnosticRange range, String marker) {
         if (range == null) return false;
-        return source.lines()
-                .skip(Math.max(0, range.startLine() - 1L))
-                .limit(Math.max(1, range.endLine() - range.startLine() + 1L))
-                .anyMatch(line -> line.trim().equals(marker));
+        return deal.amend.ModuleComments.lines(source, range.file()).stream()
+                .anyMatch(line -> line.start() >= range.startScalarOffset()
+                        && line.end() <= range.endScalarOffset() && line.text().stripTrailing().equals(marker));
     }
 
     private static String operationName(AmendWorkspace.Operation operation) {

@@ -73,6 +73,7 @@ public final class UiCompilerWorkspaceTest {
         staleNodeCannotModifyNewRevision();
         canonicalFacadeBlocksCrossArtifactMismatch();
         initializerMustMatchTheGeneratedBridge();
+        handlerMarkersBelongToOuterDeclarations();
         ancestorSubtreeCanRepairDescendantInterfaceErrors();
         canonicalDealChangeRequiresAnnotatedUpdateHandlers();
         declaredHostCapabilityRequiresPackComponent();
@@ -533,6 +534,27 @@ public final class UiCompilerWorkspaceTest {
         check(repaired.accepted(),
                 "a compiler-inspected parent subtree must be able to repair its invalid descendant: "
                         + repaired.diagnostics());
+    }
+
+    private static void handlerMarkersBelongToOuterDeclarations() {
+        for (String newline : List.of("\n", "\r\n", "\r")) {
+            String splitExport = DEAL.replace("export function update", "export\nfunction update")
+                    .replace("\n", newline);
+            check(CanonicalCompiler.inspectCanonicalApp(splitExport, UI, PACK, "./ui.pack").valid(),
+                    "marker before export attaches across line breaks");
+        }
+        for (String prefix : List.of("export\n// @ui-update\nfunction update",
+                "export /*\n// @ui-update\n*/ function update",
+                "export\nfunction update")) {
+            String source = DEAL.replace("// @ui-update\nexport function update", prefix);
+            var result = CanonicalCompiler.inspectCanonicalApp(source, UI, PACK, "./ui.pack");
+            check(!result.valid() && result.diagnostics().stream().anyMatch(d -> d.code().equals("UI2005")),
+                    "marker inside export cannot attach: " + result.diagnostics());
+        }
+        String literal = "export function text(): string { return `first\n// @ui-update\nlast`; }";
+        check(UiSourceGenerator.compilerSource(literal).equals(literal), "compiler projection preserves template text");
+        String hidden = DEAL.replace("// @ui-update\n", literal + "\n/*\n// @ui-update\n*/\n");
+        check(!CanonicalCompiler.inspectCanonicalApp(hidden, UI, PACK, "./ui.pack").valid(), "block comment marker is not a directive");
     }
 
     private static void initializerMustMatchTheGeneratedBridge() {

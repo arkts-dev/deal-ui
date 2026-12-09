@@ -26,7 +26,7 @@ final class UiCheckedSource {
         var sources = new LinkedHashMap<String,String>();
         declarations.forEach((name,text) -> {
             String key=name.startsWith(".")?file.toAbsolutePath().normalize().getParent().resolve(name).normalize().toString():name;
-            sources.put(key.endsWith(".deal") ? key : key + ".d.deal", DealUiDealSource.parserSource(text));
+            sources.put(key.endsWith(".deal") ? key : key + ".d.deal", text);
         });
         collect(file.toAbsolutePath().normalize(), source, sources, observed, UiSourceFiles.resolver(file,null),policy);
         SourceSnapshot snapshot = SourceAnalysis.check(sources, CLOSED);
@@ -39,9 +39,9 @@ final class UiCheckedSource {
         return snapshot;
     }
     private static void collect(Path file,String text,Map<String,String> sources,Map<String,String> observed,deal.module.SourceModuleResolver resolver,ImportPolicy policy) {
-        if(sources.putIfAbsent(file.toString(),DealUiDealSource.parserSource(text))!=null)return;
+        if(sources.putIfAbsent(file.toString(),text)!=null)return;
         observed.put(file.toString(),text);
-        var parsed=new Parser(new Lexer(DealUiDealSource.parserSource(text),file.toString()).tokenize().tokens(),file.toString()).parse();
+        var parsed=new Parser(new Lexer(text,file.toString()).tokenize().tokens(),file.toString()).parse();
         for(var statement:parsed.program().statements())if(statement instanceof ImportDeclaration imported) {
             policy.check(file,imported,null);
             String supplied=imported.modulePath();

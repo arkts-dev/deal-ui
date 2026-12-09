@@ -28,7 +28,7 @@ final class UiAppInterface {
     }
 
     static AppInterfaceSnapshot inspect(String source, String path, Inspection inspection) {
-        var program = new Parser(new Lexer(DealUiDealSource.parserSource(source), path).tokenize().tokens(), path)
+        var program = new Parser(new Lexer(source, path).tokenize().tokens(), path)
                 .parse().program();
         var functions = new LinkedHashMap<String, FunctionDeclaration>();
         var classes = new LinkedHashMap<String, ClassDeclaration>();
