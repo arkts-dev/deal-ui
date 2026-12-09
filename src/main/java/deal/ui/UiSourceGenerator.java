@@ -22,10 +22,19 @@ public final class UiSourceGenerator {
     public static Result generate(Path viewPath, String viewSource, Path dealPath, String dealSource,
                                   Map<String, UiModel.PackModule> packs, Path frameworkRoot,
                                   Map<String, String> declarations) {
+        return generate(viewPath, viewSource, dealPath, dealSource, packs, frameworkRoot, declarations, Map.of());
+    }
+
+    /** Optional host memory contracts identify declarations in the supplied checked closure. */
+    public static Result generate(Path viewPath, String viewSource, Path dealPath, String dealSource,
+                                  Map<String, UiModel.PackModule> packs, Path frameworkRoot,
+                                  Map<String, String> declarations,
+                                  Map<String, Map<String, deal.amend.EffectAnalysis.ExternalMemory>> externalMemory) {
         var views = UiParser.parseViews(viewPath, viewSource);
         var checker = new UiChecker();
         if (java.nio.file.Files.isRegularFile(frameworkRoot.resolve("ui/values.deal"))) checker.frameworkSources(frameworkRoot);
         checker.externalDeclarations(declarations);
+        checker.externalMemory(externalMemory);
         UiModel.CheckedProgram checked;
         try { checked = checker.check(viewPath, views, dealPath, checker.parseDeal(dealPath, dealSource), packs); }
         catch (UiDiagnostic failure) {

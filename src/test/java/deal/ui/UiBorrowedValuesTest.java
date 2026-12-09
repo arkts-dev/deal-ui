@@ -82,6 +82,20 @@ public final class UiBorrowedValuesTest {
             checks++;
         }
 
+        // The host can explicitly attest to the memory behavior of one external declaration.
+        var checker = new UiChecker();
+        checker.externalMemory(java.util.Map.of("host/check.d.deal", java.util.Map.of(
+                "inspect", deal.amend.EffectAnalysis.ExternalMemory.READ_ONLY)));
+        checker.parseDeal(externalApp, Files.readString(externalApp));
+        checks++;
+        try {
+            checker.parseDeal(externalApp, Files.readString(externalApp).replace("return state;", "state.ns[0] = 2; return state;"));
+            throw new AssertionError("External memory contract hid a borrowed write");
+        } catch (UiDiagnostic error) {
+            if (!error.code().equals("UI2050")) throw error;
+            checks++;
+        }
+
         // Compile and execute the safe reads against actual core DEAL, not just the UI analyzer.
         String body = "let finite = Number.isFinite(state.raw); let nan = Number.isNaN(state.raw); "
                 + "let keys = Object.keys(state.table); let json = JSON.stringify(state.table); "

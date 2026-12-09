@@ -39,6 +39,10 @@ public final class UiChecker {
     private final Map<String, String> consumedSources = new LinkedHashMap<>();
     private final Map<String, String> typeNames = new LinkedHashMap<>();
     private final Map<String, String> declarations = new LinkedHashMap<>();
+    private Map<String,Map<String,deal.amend.EffectAnalysis.ExternalMemory>> externalMemory = Map.of();
+    void externalMemory(Map<String,Map<String,deal.amend.EffectAnalysis.ExternalMemory>> contracts) {
+        externalMemory = Map.copyOf(contracts);
+    }
     private deal.amend.SourceSnapshot checkedSource;
     private Path applicationFile;
     private record AnnotationKey(String name,Map<String,String> imports,Path context) {}
@@ -79,7 +83,7 @@ public final class UiChecker {
         functionTypes.clear();
         handlerTypeKeys.clear();
         var module = dealModule(program, file, source);
-        UiCheckedSource.handlers(snapshot, file.toAbsolutePath().normalize().toString(), module.handlers());
+        UiCheckedSource.handlers(snapshot, file.toAbsolutePath().normalize().toString(), module.handlers(), externalMemory);
         checkedSource = snapshot;
         return new UiModel.DealModule(module.classes(), module.functions(), module.handlers(), module.source(), module.imports());
     }

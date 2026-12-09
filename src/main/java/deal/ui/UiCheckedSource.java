@@ -28,29 +28,9 @@ final class UiCheckedSource {
             String key=name.startsWith(".")?file.toAbsolutePath().normalize().getParent().resolve(name).normalize().toString():name;
             sources.put(key.endsWith(".deal") ? key : key + ".d.deal", text);
         });
-        var origins = new LinkedHashMap<String,Path>();
         var resolver = UiSourceFiles.resolver(file,null);
-        collect(file.toAbsolutePath().normalize(), file.toAbsolutePath().normalize().toString(), source, sources, observed, origins, resolver,policy);
+        collect(file.toAbsolutePath().normalize(), file.toAbsolutePath().normalize().toString(), source, sources, observed, resolver,policy);
         SourceSnapshot snapshot = SourceAnalysis.check(sources, CLOSED);
-        // Directory imports are resolved by core's filesystem resolver. Retain the
-        // selected physical provider and patch only compiler-issued import tokens
-        // before supplied-source checking, which intentionally performs no IO.
-        boolean rewritten = false;
-        for (var origin : origins.entrySet()) {
-            var imports = new LinkedHashMap<BindingRef,String>();
-            for (var imported : UiSourceFiles.imports(snapshot,origin.getKey()).entrySet()) {
-                if (!imported.getValue().modulePath().startsWith(".")) continue;
-                Path target = UiSourceFiles.resolve(resolver,origin.getValue(),imported.getValue());
-                String specifier = imported.getValue().modulePath();
-                Path direct = origin.getValue().resolveSibling(specifier.endsWith(".deal") ? specifier : specifier+".deal").normalize();
-                if (!direct.equals(target)) imports.put(imported.getKey(),UiSourceFiles.relative(origin.getValue(),target));
-            }
-            if (!imports.isEmpty()) {
-                sources.put(origin.getKey(),UiSourceFiles.imports(snapshot,origin.getKey(),imports));
-                rewritten = true;
-            }
-        }
-        if (rewritten) snapshot=SourceAnalysis.check(sources,CLOSED);
         if(snapshot.diagnostics().stream().anyMatch(d -> d.code().equals("E3005"))) {
             var diagnostic=snapshot.diagnostics().stream().filter(d -> d.code().equals("E3005")).findFirst().orElseThrow();
             throw new UiDiagnostic("UI1007",diagnostic.message(),file,diagnostic.range().startLine(),diagnostic.range().startColumn());
@@ -59,9 +39,8 @@ final class UiCheckedSource {
             throw UiDiagnostic.compilerBatch(snapshot.diagnostics(), file, source).withSources(observed);
         return snapshot;
     }
-    private static void collect(Path file,String module,String text,Map<String,String> sources,Map<String,String> observed,Map<String,Path> origins,deal.module.SourceModuleResolver resolver,ImportPolicy policy) {
+    private static void collect(Path file,String module,String text,Map<String,String> sources,Map<String,String> observed,deal.module.SourceModuleResolver resolver,ImportPolicy policy) {
         if(sources.putIfAbsent(module,text)!=null)return;
-        origins.put(module,file);
         observed.put(file.toString(),text);
         var parsed=new Parser(new Lexer(text,file.toString()).tokenize().tokens(),file.toString()).parse();
         for(var statement:parsed.program().statements())if(statement instanceof ImportDeclaration imported) {
@@ -79,7 +58,7 @@ final class UiCheckedSource {
                 String key=imported.modulePath();
                 if(key.startsWith("."))key=target.toString();
                 if(!key.endsWith(".deal"))key+=target.toString().endsWith(".d.deal")?".d.deal":".deal";
-                collect(target,key,UiSourceFiles.read(target),sources,observed,origins,resolver,policy);
+                collect(target,key,UiSourceFiles.read(target),sources,observed,resolver,policy);
             }
         }
     }
@@ -112,13 +91,20 @@ final class UiCheckedSource {
         }
         return Type.Error.INSTANCE;
     }
-    static void handlers(SourceSnapshot source, String module, List<UiModel.Handler> handlers) {
+    static void handlers(SourceSnapshot source, String module, List<UiModel.Handler> handlers,
+                         Map<String,Map<String,EffectAnalysis.ExternalMemory>> externalMemory) {
+        var contracts = new LinkedHashMap<BindingRef,EffectAnalysis.ExternalMemory>();
         var roots = new LinkedHashMap<BindingRef,UiModel.Handler>();
         var parameters = new HashMap<BindingRef,Set<BindingRef>>();
-        for (var reference : source.references()) if (reference.kind() == ReferenceKind.DECLARATION && reference.target().isPresent() && reference.occurrence().module().equals(module)) {
+        for (var reference : source.references()) if (reference.kind() == ReferenceKind.DECLARATION && reference.target().isPresent()) {
             BindingRef binding = reference.target().orElseThrow();
             Object declaration = source.node(source.binding(binding).declaration());
             if (!(declaration instanceof FunctionDeclaration function)) continue;
+            if (!binding.module().equals(module)) {
+                var contract = externalMemory.getOrDefault(binding.module(), Map.of()).get(function.name());
+                if (contract != null && function.body() == null) contracts.put(binding, contract);
+                continue;
+            }
             var handler = handlers.stream().filter(h -> h.name().equals(function.name())).findFirst().orElse(null);
             if (handler == null) continue;
             roots.put(binding, handler);
@@ -131,7 +117,7 @@ final class UiCheckedSource {
         }
         if (roots.size()!=handlers.size() || parameters.values().stream().anyMatch(p -> p.size()!=2))
             throw new IllegalStateException("Checked handler declaration/parameter inventory is incomplete");
-        EffectAnalysis.summarize(source, roots.keySet()).forEach((root, summary) -> {
+        EffectAnalysis.summarize(source, roots.keySet(), contracts).forEach((root, summary) -> {
             var handler = roots.get(root);
             var borrowed = parameters.get(root);
             boolean writes = summary.writes().stream().anyMatch(p -> !p.steps().isEmpty() && p.root() instanceof HeapRoot.Binding b && borrowed.contains(b.binding()));
