@@ -415,6 +415,7 @@ public final class CanonicalCompiler {
             var checker = new UiChecker();
             module = checker.parseDeal(Path.of("/generated/app.deal"), source);
             checker.requireInitializer(module, null);
+            checker.requireEffectsForPolicies(module);
         } catch (UiDiagnostic failure) {
             SemanticId owner = inspection.symbols().stream()
                     .filter(symbol -> failure.code().equals("UI2062") ? symbol.name().equals("initialState")

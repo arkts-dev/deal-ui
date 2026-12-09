@@ -74,6 +74,7 @@ public final class UiCompilerWorkspaceTest {
         canonicalFacadeBlocksCrossArtifactMismatch();
         initializerMustMatchTheGeneratedBridge();
         handlerMarkersBelongToOuterDeclarations();
+        effectPoliciesMustProveTheyCannotStartWithoutAnEffect();
         ancestorSubtreeCanRepairDescendantInterfaceErrors();
         canonicalDealChangeRequiresAnnotatedUpdateHandlers();
         declaredHostCapabilityRequiresPackComponent();
@@ -534,6 +535,54 @@ public final class UiCompilerWorkspaceTest {
         check(repaired.accepted(),
                 "a compiler-inspected parent subtree must be able to repair its invalid descendant: "
                         + repaired.diagnostics());
+    }
+
+    private static void effectPoliciesMustProveTheyCannotStartWithoutAnEffect() {
+        String base = DEAL + "\nexport class EffectCommand {operation: string; key: string; delayMillis: number; cancellationMode: string;}\n";
+        String start = "{operation: \"start\", key: \"work\", delayMillis: 0, cancellationMode: \"none\"}";
+        String none = start.replace("\"start\"", "\"none\"");
+        String cancel = start.replace("\"start\"", "\"cancel\"");
+        String helper = "function makeCommand(): EffectCommand {return " + start + ";}\n";
+        String policy = "// @ui-effect-policy\nexport function policy(state: AppState, action: IncrementAction): EffectCommand { ";
+        String fallback = " return " + none + ";";
+        for (String body : List.of("return " + start + ";", "let command: EffectCommand = " + start + "; return command;",
+                "return makeCommand();", "return state.count === 0 ? makeCommand() : makeCommand();",
+                "return " + start.replace("\"start\"", "state.title") + ";",
+                "{return " + start + ";}", "while (state.count === 0) {return " + start + ";}" + fallback,
+                "for (let i: number = 0; i < state.count; i++) {return " + start + ";}" + fallback,
+                "let items: number[] = [1]; for (const item of items) {return " + start + ";}" + fallback,
+                "try {return " + start + ";} catch (e) {return " + none + ";}",
+                "try {return " + none + ";} catch (e) {return " + start + ";}",
+                "if (state.count === 0) return " + none + "; else if (state.count === 1) return makeCommand();" + fallback)) {
+            var rejected = CanonicalCompiler.inspectCanonicalApp(base + helper + policy + body + " }", UI, PACK, "./ui.pack");
+            check(!rejected.valid() && rejected.diagnostics().stream().anyMatch(d -> d.code().equals("UI2040")),
+                    "may-start policy without effect must reject: " + body + " " + rejected.diagnostics());
+        }
+        for (String body : List.of("return " + none + ";", "return " + cancel + ";",
+                "if (state.count === 0) return " + cancel + ";" + fallback,
+                "let nested = (): EffectCommand => {return " + start + ";};" + fallback)) {
+            var accepted = CanonicalCompiler.inspectCanonicalApp(base + policy + body + " }", UI, PACK, "./ui.pack");
+            check(accepted.valid(), "proven non-starting policy must pass: " + accepted.diagnostics());
+        }
+        String effect = "// @ui-effect\nexport async function run(state: AppState, action: IncrementAction): Promise<IncrementAction> {return {};}\n";
+        check(CanonicalCompiler.inspectCanonicalApp(base + helper + effect + policy + "return makeCommand(); }", UI, PACK, "./ui.pack").valid(),
+                "dynamic policy is valid with a matching effect");
+        var module = CanonicalCompiler.queryDealModule(base);
+        var precondition = new CompilerProtocol.ChangeSetPrecondition(module.revision().sourceDigest(),
+                Map.of(module.ownerId().value(), module.allowedOperations().getFirst().targetFingerprint()));
+        var edit = new deal.amend.AmendWorkspace.AddDeclaration(module.ownerId(),
+                policy + "let command: EffectCommand = " + start + "; return command; }");
+        var direct = CanonicalCompiler.applyDealChangeChecked(base, precondition, List.of(edit));
+        check(!direct.accepted() && direct.source().equals(base) && direct.diagnostics().stream()
+                .anyMatch(d -> d.code().equals("UI2040")), "unchecked policy cannot enter through a DEAL edit");
+        var inspection = CanonicalCompiler.inspectDealChange(base, module.revision().sourceDigest(), List.of(module.ownerId()),
+                List.of(deal.amend.AmendWorkspace.ADD_DECLARATION));
+        var staged = CanonicalCompiler.stageDealChange(base, precondition, inspection, List.of(edit));
+        check(!staged.accepted() && staged.diagnostics().stream().anyMatch(d -> d.code().equals("UI2040")),
+                "staged DEAL edit uses the same policy rule");
+        var repaired = CanonicalCompiler.patchDealRepairWorkspace(base, staged.workspace(), List.of(new CompilerProtocol.SlotPatch(
+                staged.workspace().slots().getFirst().slotId(), Map.of("declaration", policy + "return " + none + "; }"))));
+        check(repaired.accepted(), "narrow repair can prove policy non-starting: " + repaired.diagnostics());
     }
 
     private static void handlerMarkersBelongToOuterDeclarations() {

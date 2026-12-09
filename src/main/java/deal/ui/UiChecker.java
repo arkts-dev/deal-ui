@@ -7,6 +7,8 @@ import deal.ast.ClassField;
 import deal.ast.ExportDeclaration;
 import deal.ast.FunctionDeclaration;
 import deal.ast.Block;
+import deal.ast.ForOfStatement;
+import deal.ast.ForStatement;
 import deal.ast.IfStatement;
 import deal.ast.LiteralExpr;
 import deal.ast.LiteralValue;
@@ -17,7 +19,9 @@ import deal.ast.ProgramNode;
 import deal.ast.QualifiedType;
 import deal.ast.ReturnStatement;
 import deal.ast.StatementNode;
+import deal.ast.TryStatement;
 import deal.ast.TypeNode;
+import deal.ast.WhileStatement;
 import deal.semantic.CanonicalTypeText;
 import deal.types.Type;
 import deal.types.Types;
@@ -219,7 +223,7 @@ public final class UiChecker {
         for (UiModel.Handler policy : effectPolicies.values()) {
             if (!handlerResultIs(policy,"EffectCommand")) error("UI2038", "Effect policy must return EffectCommand", policy.span());
             if (!handlerStateIs(policy,stateType)) error("UI2045", "Effect policy state must match root state", policy.span());
-            if (policy.mayStartEffect() && !effects.containsKey(policy.actionType())) error("UI2040", "Starting effect policy requires an effect", policy.span());
+            requireEffectForPolicy(policy, effects);
         }
         for (UiModel.Handler failure : effectFailures.values()) if (!effects.containsKey(failure.actionType())) error("UI2041", "Effect failure mapper requires an effect", failure.span());
         Set<String> usedComponents = new LinkedHashSet<>();
@@ -862,24 +866,61 @@ public final class UiChecker {
         return new UiModel.DealModule(normalized, functionInfo, handlers, file, importedModules);
     }
 
-    private boolean policyMayStart(Block block) {
-        for (StatementNode statement : block.statements()) {
-            if (statement instanceof ReturnStatement returned && returned.expr().isPresent() && returned.expr().get() instanceof ObjectLiteralExpr object) {
-                for (deal.ast.Property property : object.properties()) {
-                    if (property.name().equals("operation") && property.value() instanceof LiteralExpr literal && literal.value() instanceof LiteralValue.StringLiteral value && value.value().equals("start")) return true;
-                }
-            }
-            if (statement instanceof IfStatement conditional && conditionalMayStart(conditional)) return true;
+    void requireEffectsForPolicies(UiModel.DealModule deal) {
+        var policies = handlers(deal.handlers(), "ui-effect-policy");
+        if (policies.isEmpty()) return;
+        var effects = handlers(deal.handlers(), "ui-effect");
+        for (var policy : policies.values()) {
+            if (!handlerResultIs(policy,"EffectCommand")) error("UI2038", "Effect policy must return EffectCommand", policy.span());
+            requireEffectForPolicy(policy, effects);
         }
-        return false;
     }
 
-    private boolean conditionalMayStart(IfStatement conditional) {
-        if (policyMayStart(conditional.thenBlock())) return true;
-        if (conditional.elseBranch().isEmpty()) return false;
-        deal.ast.Either<IfStatement, Block> branch = conditional.elseBranch().get();
-        if (branch instanceof deal.ast.Either.Left<IfStatement, Block> left) return conditionalMayStart(left.value());
-        return policyMayStart(((deal.ast.Either.Right<IfStatement, Block>) branch).value());
+    private void requireEffectForPolicy(UiModel.Handler policy, Map<String, UiModel.Handler> effects) {
+        if (policy.mayStartEffect() && !effects.containsKey(policy.actionType()))
+            error("UI2040", "Effect policy may start an effect; declare a matching @ui-effect or return only literal none/cancel commands", policy.span());
+    }
+
+    // No flow inference: a policy without an effect must prove every syntactic
+    // return non-starting. Nested function bodies have their own returns.
+    private static boolean policyMayStart(StatementNode statement) {
+        return switch (statement) {
+            case ReturnStatement returned -> returned.expr().filter(UiChecker::nonStartingCommand).isEmpty();
+            case Block block -> block.statements().stream().anyMatch(UiChecker::policyMayStart);
+            case IfStatement conditional -> policyMayStart(conditional.thenBlock()) || conditional.elseBranch().map(branch -> switch (branch) {
+                case deal.ast.Either.Left<IfStatement, Block> left -> policyMayStart(left.value());
+                case deal.ast.Either.Right<IfStatement, Block> right -> policyMayStart(right.value());
+            }).orElse(false);
+            case WhileStatement loop -> policyMayStart(loop.body());
+            case ForStatement loop -> policyMayStart(loop.body());
+            case ForOfStatement loop -> policyMayStart(loop.body());
+            case TryStatement guarded -> policyMayStart(guarded.tryBlock()) || policyMayStart(guarded.catchBlock());
+            case ClassDeclaration ignored -> false;
+            case FunctionDeclaration ignored -> false;
+            case deal.ast.VariableDeclaration ignored -> false;
+            case deal.ast.ExpressionStatement ignored -> false;
+            case deal.ast.ImportDeclaration ignored -> false;
+            case ExportDeclaration ignored -> false;
+            case deal.ast.DeleteStatement ignored -> false;
+            case deal.ast.ThrowStatement ignored -> false;
+            case deal.ast.BreakStatement ignored -> false;
+            case deal.ast.ContinueStatement ignored -> false;
+        };
+    }
+
+    private static boolean nonStartingCommand(deal.ast.ExpressionNode expression) {
+        if (!(expression instanceof ObjectLiteralExpr object)) return false;
+        boolean found = false;
+        for (var property : object.properties()) {
+            String key = property.staticName();
+            if (key == null) return false;
+            if (!key.equals("operation")) continue;
+            if (found || !(property.value() instanceof LiteralExpr literal
+                    && literal.value() instanceof LiteralValue.StringLiteral value
+                    && (value.value().equals("none") || value.value().equals("cancel")))) return false;
+            found = true;
+        }
+        return found;
     }
 
     private UiModel.TypeRef type(TypeNode type, boolean optional) {
