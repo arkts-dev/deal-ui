@@ -14,7 +14,7 @@ public final class UiComparisonsTest {
             String view = "import * as app from \"./app\";import * as ui from \"./pack\";\n// @ui-root\nexport view Root(state: app.State): View {ui.Data(value: " + expr + ")}";
             var checker = new UiChecker(); boolean accepted = true;
             try { checker.check(Path.of("root/view.dealui"), UiParser.parseViews(Path.of("root/view.dealui"), view), Path.of("root/app.deal"),
-                    checker.parseDeal(Path.of("root/app.deal"), logic), Map.of("./pack", UiParser.parsePack(Path.of("root/pack"), pack))); }
+                    checker.parseDeal(Path.of("root/app.deal"), logic + UiCoreParityTest.INITIALIZER), Map.of("./pack", UiParser.parsePack(Path.of("root/pack"), pack))); }
             catch (UiDiagnostic error) { if (!error.code().equals("UI2020")) throw error; accepted = false; }
             if (accepted != valid) throw new AssertionError(expr + " accepted=" + accepted);
         }

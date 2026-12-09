@@ -15,7 +15,7 @@ public final class UiNominalIdentityTest {
         reject(actions, header + "ui.Button(click: action bogus.Go {})}", "export class Props {click: Action;}export component Button(props: Props): View {event click;}", "UI2018");
         var checker = new UiChecker();
         checker.check(Path.of("root/view.dealui"), UiParser.parseViews(Path.of("root/view.dealui"), header + "Helper(value: state.row)}view Helper(value: app.Row): View {ui.Data(value: value.n)}"),
-                Path.of("root/app.deal"), checker.parseDeal(Path.of("root/app.deal"), logic), Map.of("./pack", UiParser.parsePack(Path.of("root/pack"), scalar)));
+                Path.of("root/app.deal"), checker.parseDeal(Path.of("root/app.deal"), logic + UiCoreParityTest.INITIALIZER), Map.of("./pack", UiParser.parsePack(Path.of("root/pack"), scalar)));
         reject(logic, header.replace("app.State", "app.bogus.State") + "ui.Data(value: state.row.n)}", scalar, "UI1007");
         reject(logic, header + "Helper(value: state.row)}view Helper(value: app.bogus.Row): View {ui.Data(value: value.n)}", scalar, "UI1007");
         Path directory=java.nio.file.Files.createTempDirectory("ui-handler-types-");
@@ -32,12 +32,12 @@ public final class UiNominalIdentityTest {
     private static void rejectAt(Path directory,String logic,String body,String pack,String code) {
         var checker=new UiChecker();
         String view="import * as app from \"./app\";import * as ui from \"./pack\";\n// @ui-root\nexport view Root(state: app.State): View {"+body+"}";
-        UiCoreParityTest.expect(code,()->checker.check(directory.resolve("view.dealui"),UiParser.parseViews(directory.resolve("view.dealui"),view),directory.resolve("app.deal"),checker.parseDeal(directory.resolve("app.deal"),logic),Map.of("./pack",UiParser.parsePack(directory.resolve("pack"),pack))));
+        UiCoreParityTest.expect(code,()->checker.check(directory.resolve("view.dealui"),UiParser.parseViews(directory.resolve("view.dealui"),view),directory.resolve("app.deal"),checker.parseDeal(directory.resolve("app.deal"),logic + UiCoreParityTest.INITIALIZER),Map.of("./pack",UiParser.parsePack(directory.resolve("pack"),pack))));
     }
     private static void reject(String logic, String view, String pack, String code) {
         var checker = new UiChecker();
         try { checker.check(Path.of("root/view.dealui"), UiParser.parseViews(Path.of("root/view.dealui"), view), Path.of("root/app.deal"),
-                checker.parseDeal(Path.of("root/app.deal"), logic), Map.of("./pack", UiParser.parsePack(Path.of("root/pack"), pack))); throw new AssertionError("Nominal mismatch admitted"); }
+                checker.parseDeal(Path.of("root/app.deal"), logic + UiCoreParityTest.INITIALIZER), Map.of("./pack", UiParser.parsePack(Path.of("root/pack"), pack))); throw new AssertionError("Nominal mismatch admitted"); }
         catch (UiDiagnostic error) { if (!error.code().equals(code)) throw error; }
     }
 }

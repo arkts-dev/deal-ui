@@ -20,7 +20,7 @@ public final class UiPropGenerationTest {
         Process node = new ProcessBuilder("node", "-e", "const e=require(process.argv[1]),a=require('node:assert/strict'),s=e.bridgeInitialState.$f(),p=e.view_Root.$f('r',s).props;a.equal(p[0].kind,'json');a.equal(p[0].stringValue,'null');a.equal(p[1].stringValue,'a\\rb\\t\\u0000\\uD800');s.value=2;a.equal(e.view_Root.$f('r',s).props[0].stringValue,'2');", project.resolve("out/entry.js").toString()).inheritIO().start();
         if (node.waitFor() != 0) throw new AssertionError("Nullable prop/string execution failed");
         for (String type : new String[]{"number | undefined", "(number | undefined)[]"}) {
-            String otherLogic = "export class State {value: " + type + ";}";
+            String otherLogic = "export class State {value: " + type + ";}" + UiCoreParityTest.INITIALIZER;
             var otherPacks = Map.of("./pack", UiParser.parsePack(project.resolve("pack"), pack.replace("number | null", type)));
             try { UiSourceGenerator.generate(project.resolve("view.dealui"), view, project.resolve("app.deal"), otherLogic, otherPacks, Path.of(".")); throw new AssertionError("Lossy undefined transport admitted"); }
             catch (UiDiagnostic expected) { if (!expected.code().equals("UI2053")) throw expected; }

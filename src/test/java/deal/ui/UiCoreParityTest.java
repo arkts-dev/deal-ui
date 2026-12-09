@@ -6,6 +6,8 @@ import java.util.Map;
 /** Regression contracts absent from the original primitive-only differential matrix. */
 public final class UiCoreParityTest {
     private static final Path ROOT = Path.of("/candidate");
+    // Type-check-only fixtures need a valid signature, not a constructible default for every type.
+    static final String INITIALIZER = "\nexport function initialState(): State { throw {name: \"Fixture\", message: \"Not executed\"}; }";
     private UiCoreParityTest() {}
     public static void main(String[] args) {
         rejects("null | undefined", "undefined");
@@ -49,7 +51,7 @@ public final class UiCoreParityTest {
         String view = "import * as app from \"./app\"; import * as ui from \"./pack\";\n// @ui-root\nexport view Root(state: app.State): View {" + body + "}" + helpers;
         var checker = new UiChecker();
         checker.check(ROOT.resolve("view.dealui"), UiParser.parseViews(ROOT.resolve("view.dealui"), view),
-                ROOT.resolve("app.deal"), checker.parseDeal(ROOT.resolve("app.deal"), logic),
+                ROOT.resolve("app.deal"), checker.parseDeal(ROOT.resolve("app.deal"), logic + INITIALIZER),
                 Map.of("./pack", UiParser.parsePack(ROOT.resolve("pack.dealui-pack"), "export class Props {value: " + prop + ";}export component Data(props: Props): View;")));
     }
     static void expect(String code, Runnable action) {

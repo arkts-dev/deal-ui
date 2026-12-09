@@ -12,7 +12,7 @@ public final class UiPackDefaultsTest {
         for (String initializer : new String[]{"\"wrong\"", "missing", "bad"}) {
             String bad = "export token bad: number = " + initializer + ";export class Props {count: number = 0;}export component Data(props: Props): View;";
             var checker = new UiChecker();
-            UiCoreParityTest.expect("UI2026", () -> checker.check(Path.of("root/view.dealui"), UiParser.parseViews(Path.of("root/view.dealui"), "import * as app from \"./app\";import * as ui from \"./pack\";\n// @ui-root\nexport view Root(state: app.State): View {ui.Data()}"), Path.of("root/app.deal"), checker.parseDeal(Path.of("root/app.deal"), "export class State {}"), Map.of("./pack", UiParser.parsePack(Path.of("root/pack"), bad))));
+            UiCoreParityTest.expect("UI2026", () -> checker.check(Path.of("root/view.dealui"), UiParser.parseViews(Path.of("root/view.dealui"), "import * as app from \"./app\";import * as ui from \"./pack\";\n// @ui-root\nexport view Root(state: app.State): View {ui.Data()}"), Path.of("root/app.deal"), checker.parseDeal(Path.of("root/app.deal"), "export class State {}" + UiCoreParityTest.INITIALIZER), Map.of("./pack", UiParser.parsePack(Path.of("root/pack"), bad))));
         }
         System.out.println("UiPackDefaultsTest: typed defaults and token initializers; unknown/cyclic references reject");
     }
@@ -20,7 +20,7 @@ public final class UiPackDefaultsTest {
         String pack = "export class Size {value: number;}export class Nested {values: readonly Size[]; missing?: number;}export token small: Size = {value: 1};export class Props {count: " + pair[0] + " = " + pair[1] + ";}export component Data(props: Props): View;";
         String view = "import * as app from \"./app\";import * as ui from \"./pack\";\n// @ui-root\nexport view Root(state: app.State): View {ui.Data()}";
         var checker = new UiChecker(); boolean accepted = true;
-        try { checker.check(Path.of("root/view.dealui"), UiParser.parseViews(Path.of("root/view.dealui"), view), Path.of("root/app.deal"), checker.parseDeal(Path.of("root/app.deal"), "export class State {}"),
+        try { checker.check(Path.of("root/view.dealui"), UiParser.parseViews(Path.of("root/view.dealui"), view), Path.of("root/app.deal"), checker.parseDeal(Path.of("root/app.deal"), "export class State {}" + UiCoreParityTest.INITIALIZER),
                 Map.of("./pack", UiParser.parsePack(Path.of("root/pack"), pack))); }
         catch (UiDiagnostic failure) { if (!failure.code().equals("UI2026")) throw failure; accepted = false; }
         if (accepted != valid) throw new AssertionError(pair[0] + " = " + pair[1] + " accepted=" + accepted);

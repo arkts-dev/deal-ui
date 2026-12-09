@@ -36,7 +36,7 @@ public final class UiRepairDiagnostics {
                         "UI2018", "UI2019", "UI2020", "UI2021", "UI2022", "UI2023", "UI2024", "UI2025", "UI2026",
                         "UI2027", "UI2028", "UI2029", "UI2030", "UI2031", "UI2032", "UI2033", "UI2034", "UI2035",
                         "UI2036", "UI2037", "UI2038", "UI2039", "UI2040", "UI2041", "UI2042", "UI2043", "UI2044",
-                        "UI2045", "UI2046", "UI2047", "UI2048", "UI2049", "UI2050", "UI2051", "UI2052", "UI2053", "UI2060", "UI2061"));
+                        "UI2045", "UI2046", "UI2047", "UI2048", "UI2049", "UI2050", "UI2051", "UI2052", "UI2053", "UI2060", "UI2061", "UI2062"));
         register(codes, PROTOCOL, List.of("CP2001", "CP2002", "CP2003", "CP2004", "CP2020", "CP2021", "CP2022",
                         "CP2023", "CP2024", "CP2025", "CP2026", "CP2999"));
         return Map.copyOf(codes);

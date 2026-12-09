@@ -11,7 +11,7 @@ public final class UiImportedTypesTest {
         for (boolean same : new boolean[]{true, false}) {
             String target = same ? "host/a" : "host/b";
             String pack = "import * as x from \"host/a\"; export class Props {click: Action;}export component Button(props: Props): View {event click(payload: x.Point);}";
-            String logic = "import * as y from \"" + target + "\";export class State {}export class Go {point: y.Point;}\n// @ui-update\nexport function go(s: State, a: Go): State {return s;}";
+            String logic = "import * as y from \"" + target + "\";export class State {}export function initialState(): State {return {};}export class Go {point: y.Point;}\n// @ui-update\nexport function go(s: State, a: Go): State {return s;}";
             String view = "import * as app from \"./app\";import * as ui from \"./pack\";\n// @ui-root\nexport view Root(state: app.State): View {ui.Button(click: action app.Go {point: payload})}";
             Runnable check = () -> UiSourceGenerator.generate(root.resolve("view.dealui"), view, root.resolve("app.deal"), logic,
                     Map.of("./pack", UiParser.parsePack(root.resolve("pack"), pack)), Path.of("."),

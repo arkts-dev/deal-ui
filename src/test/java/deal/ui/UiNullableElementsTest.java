@@ -45,7 +45,7 @@ public final class UiNullableElementsTest {
         String view = HEADER + node + " }" + (helper ? " view Helper(values: " + expected + "): View { ui.Data(values: values) }" : "");
         var checker = new UiChecker();
         return checker.check(Path.of("/candidate/view.dealui"), UiParser.parseViews(Path.of("/candidate/view.dealui"), view), Path.of("/candidate/app.deal"),
-                checker.parseDeal(Path.of("/candidate/app.deal"), logic), Map.of("./pack.dealui-pack", UiParser.parsePack(Path.of("/candidate/pack.dealui-pack"), PACK.replace("TYPE", expected))));
+                checker.parseDeal(Path.of("/candidate/app.deal"), logic + UiCoreParityTest.INITIALIZER), Map.of("./pack.dealui-pack", UiParser.parsePack(Path.of("/candidate/pack.dealui-pack"), PACK.replace("TYPE", expected))));
     }
     private static void contracts() {
         var types = List.of("number[]", "number[] | null", "(number | null)[]", "(number | null)[] | null", "(number[] | null)[]", "number[][] | null");
@@ -66,7 +66,7 @@ public final class UiNullableElementsTest {
         var checker = new UiChecker();
         try {
             checker.check(Path.of("/candidate/view.dealui"), UiParser.parseViews(Path.of("/candidate/view.dealui"), HEADER + "ui.Column() { ForEach(state.values, row: app.Row, key: row.id) { ui.Data(values: row.id) } } }"),
-                    Path.of("/candidate/app.deal"), checker.parseDeal(Path.of("/candidate/app.deal"), rows), Map.of("./pack.dealui-pack", UiParser.parsePack(Path.of("pack"), PACK.replace("TYPE", "number"))));
+                    Path.of("/candidate/app.deal"), checker.parseDeal(Path.of("/candidate/app.deal"), rows + UiCoreParityTest.INITIALIZER), Map.of("./pack.dealui-pack", UiParser.parsePack(Path.of("pack"), PACK.replace("TYPE", "number"))));
             throw new AssertionError("ForEach erased item nullability");
         } catch (UiDiagnostic error) { check(error.code().equals("UI2014") && error.actual().equals("(Row | null)[]"), "ForEach reports real element type"); }
     }

@@ -115,7 +115,7 @@ Quoted terminals are contextual.
 
 ## Semantics
 
-- Imports lead. One exported `@ui-root` selects state. Named calls resolve exactly.
+- Imports lead. One exported `@ui-root` selects state. The application exports a synchronous, zero-argument `initialState` returning that exact nominal class. Named calls resolve exactly.
 - Views are pure. Paths start at parameters, items, tokens, actions, or payloads; nullable traversal fails.
 - Type projection preserves nullability at every array depth, independently of readonly qualifiers: `(T | null)[]` is not `T[] | null`. View/pack annotations, imported DEAL types, checked contracts and generated signatures retain that distinction. Writable arrays require exact element types; readonly views may widen element nullability without changing storage.
 - Event `ActionLiteral` binds declared `payload`.

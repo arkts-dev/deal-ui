@@ -412,10 +412,13 @@ public final class CanonicalCompiler {
                 .toList();
         UiModel.DealModule module;
         try {
-            module = new UiChecker().parseDeal(Path.of("/generated/app.deal"), source);
+            var checker = new UiChecker();
+            module = checker.parseDeal(Path.of("/generated/app.deal"), source);
+            checker.requireInitializer(module, null);
         } catch (UiDiagnostic failure) {
             SemanticId owner = inspection.symbols().stream()
-                    .filter(symbol -> contains(symbol.range(), failure.line(), failure.column()))
+                    .filter(symbol -> failure.code().equals("UI2062") ? symbol.name().equals("initialState")
+                            : contains(symbol.range(), failure.line(), failure.column()))
                     .map(deal.amend.CompilerProtocol.SymbolSnapshot::id)
                     .findFirst()
                     .orElse(operations.get(0).targetId());

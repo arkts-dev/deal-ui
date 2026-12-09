@@ -31,7 +31,7 @@ public final class UiNullishTypesTest {
             var checker = new UiChecker();
             try {
                 checker.check(Path.of("root/view.dealui"), UiParser.parseViews(Path.of("root/view.dealui"), header + invocation + "}"),
-                        Path.of("root/app.deal"), checker.parseDeal(Path.of("root/app.deal"), logic),
+                        Path.of("root/app.deal"), checker.parseDeal(Path.of("root/app.deal"), logic + UiCoreParityTest.INITIALIZER),
                         Map.of("./pack", UiParser.parsePack(Path.of("root/pack"), pack)));
                 throw new AssertionError("Invalid nullable contract accepted: " + invocation);
             } catch (UiDiagnostic error) {

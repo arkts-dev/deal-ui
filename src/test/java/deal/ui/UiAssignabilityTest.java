@@ -18,7 +18,7 @@ public final class UiAssignabilityTest {
             var checker = new UiChecker(); boolean accepted = true;
             try {
                 checker.check(Path.of("root/view.dealui"), UiParser.parseViews(Path.of("root/view.dealui"), view), Path.of("root/app.deal"),
-                        checker.parseDeal(Path.of("root/app.deal"), logic), Map.of("./pack", UiParser.parsePack(Path.of("root/pack"),
+                        checker.parseDeal(Path.of("root/app.deal"), logic + UiCoreParityTest.INITIALIZER), Map.of("./pack", UiParser.parsePack(Path.of("root/pack"),
                                 "export class Props {value: " + to + ";}export component Data(props: Props): View;")));
             } catch (UiDiagnostic error) { if (!error.code().equals("UI2031")) throw error; accepted = false; }
             if (accepted != core) throw new AssertionError(from + " -> " + to + ": UI=" + accepted + " core=" + core);

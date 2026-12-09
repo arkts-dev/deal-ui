@@ -72,6 +72,7 @@ public final class UiCompilerWorkspaceTest {
         parserGeometryIgnoresQuotedAndCommentDelimiters();
         staleNodeCannotModifyNewRevision();
         canonicalFacadeBlocksCrossArtifactMismatch();
+        initializerMustMatchTheGeneratedBridge();
         ancestorSubtreeCanRepairDescendantInterfaceErrors();
         canonicalDealChangeRequiresAnnotatedUpdateHandlers();
         declaredHostCapabilityRequiresPackComponent();
@@ -532,6 +533,38 @@ public final class UiCompilerWorkspaceTest {
         check(repaired.accepted(),
                 "a compiler-inspected parent subtree must be able to repair its invalid descendant: "
                         + repaired.diagnostics());
+    }
+
+    private static void initializerMustMatchTheGeneratedBridge() {
+        String initializer = "export function initialState(): AppState { return {title: \"Ready\", count: 0}; }";
+        for (String invalid : List.of("", initializer.replace("export ", ""),
+                initializer.replace("initialState()", "initialState(seed: number)"),
+                initializer.replace("function", "async function").replace(": AppState", ": Promise<AppState>"),
+                "export function initialState(): number { return 0; }",
+                "export function initialState(): AppState | null { return null; }",
+                "export class Lookalike { title: string; count: number; }\n"
+                    + initializer.replace(": AppState", ": Lookalike"))) {
+            var result = CanonicalCompiler.inspectCanonicalApp(DEAL.replace(initializer, invalid), UI, PACK, "./ui.pack");
+            check(!result.valid() && result.diagnostics().stream().anyMatch(d -> d.code().equals("UI2062")
+                    && d.range().file().equals("/generated/app.deal") && d.expected().contains("(): AppState")),
+                    "initializer must match the root nominal signature: " + result.diagnostics());
+        }
+        var base = deal.amend.AmendWorkspace.inspect(DEAL, "/generated/app.deal");
+        var initial = base.symbols().stream().filter(s -> s.name().equals("initialState")).findFirst().orElseThrow();
+        var precondition = new CompilerProtocol.ChangeSetPrecondition(base.sourceDigest(),
+                Map.of(initial.id().value(), initial.fingerprint()));
+        var edit = new deal.amend.AmendWorkspace.ReplaceDeclaration(initial.id(), initializer.replace("export ", ""));
+        var direct = CanonicalCompiler.applyDealChangeChecked(DEAL, precondition, List.of(edit));
+        check(!direct.accepted() && direct.source().equals(DEAL) && direct.diagnostics().stream()
+                .anyMatch(d -> d.code().equals("UI2062") && d.ownerId().equals(initial.id())), "direct edit rolls back");
+        var inspection = CanonicalCompiler.inspectDealChange(DEAL, base.sourceDigest(), List.of(initial.id()),
+                List.of(deal.amend.AmendWorkspace.REPLACE_DECLARATION));
+        var staged = CanonicalCompiler.stageDealChange(DEAL, precondition, inspection, List.of(edit));
+        check(!staged.accepted() && staged.source().equals(DEAL) && staged.diagnostics().stream()
+                .anyMatch(d -> d.code().equals("UI2062")), "staging rejects the same invalid candidate");
+        var repaired = CanonicalCompiler.patchDealRepairWorkspace(DEAL, staged.workspace(), List.of(
+                new CompilerProtocol.SlotPatch(staged.workspace().slots().getFirst().slotId(), Map.of("declaration", initializer.replace("Ready", "Repaired")))));
+        check(repaired.accepted(), "initializer repair commits: " + repaired.diagnostics());
     }
 
     private static void canonicalDealChangeRequiresAnnotatedUpdateHandlers() {
