@@ -102,7 +102,7 @@ final class UiCheckedSource {
             if (!(declaration instanceof FunctionDeclaration function)) continue;
             if (!binding.module().equals(module)) {
                 var contract = externalMemory.getOrDefault(binding.module(), Map.of()).get(function.name());
-                if (contract != null && function.body() == null) contracts.put(binding, contract);
+                if (contract != null && function.isExternal()) contracts.put(binding, contract);
                 continue;
             }
             var handler = handlers.stream().filter(h -> h.name().equals(function.name())).findFirst().orElse(null);
