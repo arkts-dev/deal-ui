@@ -3,9 +3,8 @@ package deal.ui;
 import deal.amend.CompilerProtocol;
 import deal.amend.CompilerProtocol.ChangeSetPrecondition;
 import deal.amend.CompilerProtocol.ChangeInspection;
-import deal.amend.CompilerProtocol.AppInterfaceSnapshot;
-import deal.amend.CompilerProtocol.FieldSnapshot;
-import deal.amend.CompilerProtocol.TypeSnapshot;
+import deal.ui.AppInterfaceSnapshot.FieldSnapshot;
+import deal.ui.AppInterfaceSnapshot.TypeSnapshot;
 import deal.amend.CompilerProtocol.DependencyGroup;
 import deal.amend.CompilerProtocol.NodeSnapshot;
 import deal.amend.CompilerProtocol.OperationDescriptor;
@@ -359,8 +358,7 @@ public final class UiCompilerWorkspace {
                 .orElse("");
         UiModel.PackModule packModule = UiParser.parsePack(
                 Path.of("/generated/platform-ui.dealui-pack"), packSource);
-        var dealInspection = AmendWorkspace.inspect(
-                dealSource, "/generated/app.deal", DealUiDealSource.ADAPTER);
+        var app = UiAppInterface.inspect(dealSource, "/generated/app.deal");
         List<UiComponentContract> contracts = componentNames.stream()
                 .map(UiCompilerWorkspace::simpleName)
                 .distinct()
@@ -381,7 +379,7 @@ public final class UiCompilerWorkspace {
         }
         Set<String> requiredTypes = bindings.stream().map(value -> simpleName(value.type().name()))
                 .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
-        List<TypeSnapshot> types = dealInspection.appInterface().types();
+        List<TypeSnapshot> types = app == null ? List.of() : app.types();
         boolean expanded;
         do {
             int before = requiredTypes.size();
@@ -395,7 +393,7 @@ public final class UiCompilerWorkspace {
         return new UiEditSurface(
                 revision(analysis), node.id(), analysis.source().substring(target.start(), target.end()),
                 node, parent, directChildren, List.copyOf(statePaths),
-                dealInspection.appInterface().actions().stream().filter(value -> usedActions.contains(simpleName(value.name()))).toList(),
+                app == null ? List.of() : app.actions().stream().filter(value -> usedActions.contains(simpleName(value.name()))).toList(),
                 themeSource, contracts, bindings,
                 types.stream().filter(value -> requiredTypes.contains(simpleName(value.name()))).toList(), replacement);
     }
@@ -1065,14 +1063,12 @@ public final class UiCompilerWorkspace {
                         viewId, view.name(), view.root(), range(view.span(), index),
                         AmendWorkspace.digest(index.slice(view.span())), roots));
             }
-            var dealInspection = AmendWorkspace.inspect(
-                    dealSource, dealFile.toString(), DealUiDealSource.ADAPTER);
-            interfaceFingerprint = dealInspection.appInterface() == null
-                    ? "" : dealInspection.appInterface().fingerprint();
+            var app = UiAppInterface.inspect(dealSource, dealFile.toString());
+            interfaceFingerprint = app == null ? "" : app.fingerprint();
             UiModel.CheckedProgram structurallyChecked = checker.check(
                     uiFile, views, dealFile, deal, Map.of(packSpecifier, pack), true);
             requireHostCapabilities(
-                    dealInspection.appInterface(),
+                    app,
                     structurallyChecked.metadata().componentCapabilities(),
                     pack,
                     views.views().stream().filter(UiModel.View::root)

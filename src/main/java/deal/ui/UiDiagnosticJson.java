@@ -11,7 +11,6 @@ import java.util.Map;
 /** UI producer adapter to the shared v3 projection; no independent diagnostic wire format. */
 public final class UiDiagnosticJson {
     private UiDiagnosticJson() {}
-    private static final Map<String, deal.amend.RepairDiagnosticRegistry.Category> CODES = UiRepairDiagnostics.registry().codes();
 
     static CompilerDiagnostic producer(UiDiagnostic d) {
         String file = d.file() == null ? "" : d.file().toString();
@@ -58,11 +57,20 @@ public final class UiDiagnosticJson {
             var report = amendment(change.diagnostics(), change.accepted());
             report.put("source", change.source()); report.put("sourceDigest", change.sourceDigest()); report.put("impact", change.impact());
             value = report;
+        } else if (response instanceof CompilerProtocol.ChangeResult change) {
+            var core = (CanonicalJson.Obj) CompilerProtocolJson.toValue(change);
+            var entries = new java.util.ArrayList<>(core.entries());
+            if (change.inspection() != null) entries.add(CanonicalJson.e("appInterface", CompilerProtocolJson.toValue(
+                    UiAppInterface.inspect(change.source(), "/generated/app.deal", change.inspection()))));
+            value = CanonicalJson.obj(entries);
         } else if (response instanceof CanonicalCompiler.Inspection inspection) {
             var report = amendment(inspection.diagnostics(), inspection.valid());
             report.put("packVersion", inspection.packVersion()); report.put("packDigest", inspection.packDigest());
             report.put("componentPack", inspection.componentPack());
-            report.put("deal", metadata(CompilerProtocolJson.toValue(inspection.deal())));
+            var deal = (CanonicalJson.Obj) metadata(CompilerProtocolJson.toValue(inspection.deal()));
+            var entries = new java.util.ArrayList<>(deal.entries());
+            entries.add(CanonicalJson.e("appInterface", CompilerProtocolJson.toValue(inspection.appInterface())));
+            report.put("deal", CanonicalJson.obj(entries));
             report.put("dealUi", inspection.dealUi() == null ? null : metadata(CanonicalJson.parse(encode(inspection.dealUi()))));
             value = report;
         }
@@ -92,13 +100,7 @@ public final class UiDiagnosticJson {
         if (!(value instanceof CanonicalJson.Obj object)) return value;
         String code = object.entries().stream().filter(e -> e.key().equals("code") && e.value() instanceof CanonicalJson.Str)
                 .map(e -> ((CanonicalJson.Str)e.value()).value()).findFirst().orElse("");
-        var category = CODES.get(code);
-        String responsibility = category == null ? null : switch (category) {
-            case UI_SYNTAX, UI_CONTRACT -> "SOURCE_CONTRACT";
-            case RUNTIME -> "RUNTIME_CONTRACT";
-            case PROTOCOL -> code.equals("CP2999") ? "COMPILER_CONTRACT" : "PROTOCOL_CONTRACT";
-            default -> null;
-        };
+        String responsibility = UiRepairDiagnostics.responsibility(code);
         return CanonicalJson.obj(object.entries().stream().map(e -> CanonicalJson.e(e.key(),
                 responsibility != null && e.key().equals("responsibility") ? CanonicalJson.str(responsibility) : classify(e.value()))).toList());
     }

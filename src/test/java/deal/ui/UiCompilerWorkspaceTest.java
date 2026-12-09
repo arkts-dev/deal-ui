@@ -59,6 +59,7 @@ public final class UiCompilerWorkspaceTest {
         readonlyTypeAnnotationsRoundtrip();
         quotedSyntaxRemainsLiteralText();
         hostReadinessUsesPackAndActionTypes();
+        capabilityTransactionsAndSchema();
         diagnosticEvidenceUsesRejectedUiAndRealFile();
         stateProducerQueriesUseTypedBodies();
         eventContractsIncludeNestedPayloadTypes();
@@ -894,6 +895,46 @@ public final class UiCompilerWorkspaceTest {
                 "// generated-capability: storage.private\n" + DEAL), manifest);
         check(!unsupported.getFirst().supported() && !unsupported.getFirst().ready(),
                 "absent pack capability must never be advertised as constructible");
+    }
+
+    private static void capabilityTransactionsAndSchema() {
+        String source = "// generated-capability: pointer\r\n" + DEAL;
+        var app = CanonicalCompiler.extractAppInterface(source);
+        check(app.rootState().equals("AppState") && app.actions().getFirst().name().equals("IncrementAction"),
+                "UI owns root and action inference");
+        check(!app.fingerprint().equals(CanonicalCompiler.extractAppInterface(source.replace(
+                "count: number ;", "count: number ; label?: string;")).fingerprint()), "schema changes alter fingerprint");
+        var module = CanonicalCompiler.queryDealModule(source);
+        var descriptor = module.allowedOperations().stream().filter(op -> op.operation().equals(CanonicalCompiler.SET_CAPABILITIES)).findFirst().orElseThrow();
+        var precondition = new CompilerProtocol.ChangeSetPrecondition(module.revision().sourceDigest(),
+                Map.of(descriptor.targetId().value(), descriptor.targetFingerprint()));
+        var change = CanonicalCompiler.inspectDealChange(source, precondition.baseDigest(), List.of(descriptor.targetId()),
+                List.of(CanonicalCompiler.SET_CAPABILITIES, deal.amend.AmendWorkspace.ADD_DECLARATION));
+        var valid = new CanonicalCompiler.SetCapabilities(descriptor.targetId(), List.of("pointer", "clock.frame", "clock.frame"));
+        var accepted = CanonicalCompiler.applyDealChangeChecked(source, precondition, List.of(valid));
+        check(accepted.accepted() && accepted.source().startsWith("// generated-capability: clock.frame\n// generated-capability: pointer\n"), "canonical capability edit");
+        check(CanonicalCompiler.extractAppInterface(accepted.source()).capabilities().equals(List.of("clock.frame", "pointer")), "canonical schema capabilities");
+        check(UiDiagnosticJson.encode(accepted).contains("\"appInterface\":"), "UI edit JSON retains app metadata");
+        var sibling = new deal.amend.AmendWorkspace.AddDeclaration(descriptor.targetId(), "export class Extra {}");
+        var invalid = new CanonicalCompiler.SetCapabilities(descriptor.targetId(), List.of("Clock Frame"));
+        var staged = CanonicalCompiler.stageDealChange(source, precondition, change, List.of(sibling, invalid));
+        check(!staged.accepted() && staged.source().equals(source), "mixed invalid capability edit rolls back");
+        check(staged.workspace().slots().get(0).status() == CompilerProtocol.RepairSlotStatus.STAGED
+                && staged.workspace().slots().get(1).status() == CompilerProtocol.RepairSlotStatus.REJECTED, "only invalid capability slot rejected");
+        check(staged.diagnostics().getFirst().facts().reason().equals("amend.capability-set"), "UI owns capability diagnostic facts");
+        var unauthorized = CanonicalCompiler.patchDealRepairWorkspace(source, staged.workspace(), List.of(
+                new CompilerProtocol.SlotPatch("R1", Map.of("declaration", "export class Other {}"))));
+        check(!unauthorized.accepted() && unauthorized.diagnostics().getFirst().code().equals("CP1024"), "staged sibling cannot be changed");
+        var rejected = CanonicalCompiler.patchDealRepairWorkspace(source, staged.workspace(), List.of(
+                new CompilerProtocol.SlotPatch("R2", Map.of("capabilities", "clock.frame, invalid"))));
+        check(!rejected.accepted() && rejected.source().equals(source), "invalid repair stays staged");
+        var repaired = CanonicalCompiler.patchDealRepairWorkspace(source, rejected.workspace(), List.of(
+                new CompilerProtocol.SlotPatch("R2", Map.of("capabilities", "clock.frame"))));
+        check(repaired.accepted() && repaired.source().contains("class Extra") && CanonicalCompiler.extractAppInterface(repaired.source()).capabilities().equals(List.of("clock.frame")), "repair commits both siblings");
+        var duplicate = CanonicalCompiler.stageDealChange(source, precondition, change, List.of(valid,
+                new deal.amend.AmendWorkspace.AddDeclaration(descriptor.targetId(), "export class AppState {}")));
+        check(!duplicate.accepted() && duplicate.workspace().slots().get(0).status() == CompilerProtocol.RepairSlotStatus.STAGED
+                && duplicate.workspace().slots().get(1).status() == CompilerProtocol.RepairSlotStatus.REJECTED, "duplicate class does not reject capability slot");
     }
 
     private static void check(boolean condition, String message) {

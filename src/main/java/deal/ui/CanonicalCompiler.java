@@ -26,13 +26,22 @@ import java.util.Set;
 public final class CanonicalCompiler {
     private CanonicalCompiler() {}
 
-    public static deal.amend.CompilerProtocol.AppInterfaceSnapshot extractAppInterface(String source) {
-        return AmendWorkspace.inspect(
-                source, "/generated/app.deal", rejectingResolver(), DealUiDealSource.ADAPTER).appInterface();
+    public static final String SET_CAPABILITIES = "setCapabilities";
+
+    public record SetCapabilities(SemanticId targetId, List<String> capabilities)
+            implements AmendWorkspace.ModuleCommentOperation {
+        public SetCapabilities { capabilities = List.copyOf(capabilities); }
+        @Override public String name() { return SET_CAPABILITIES; }
+        @Override public Map<String, String> payload() { return UiCapabilities.payload(capabilities); }
+    }
+
+    public static AppInterfaceSnapshot extractAppInterface(String source) {
+        return UiAppInterface.inspect(source, "/generated/app.deal");
     }
 
     public record Inspection(
             deal.amend.CompilerProtocol.Inspection deal,
+            AppInterfaceSnapshot appInterface,
             UiCompilerWorkspace.UiInspection dealUi,
             String packVersion,
             String packDigest,
@@ -95,7 +104,7 @@ public final class CanonicalCompiler {
     /** Necessary structural conditions for constructing host bindings before authoring a view.
      * Final view validation still checks the actual expressions and event payload consumption. */
     public static List<HostRequirement> inspectHostRequirements(
-            deal.amend.CompilerProtocol.AppInterfaceSnapshot app, ComponentPackSnapshot pack) {
+            AppInterfaceSnapshot app, ComponentPackSnapshot pack) {
         return app.capabilities().stream().map(capability -> {
             var components = pack.components().stream()
                     .filter(component -> component.capabilities().contains("host." + capability)).toList();
@@ -144,6 +153,7 @@ public final class CanonicalCompiler {
             String packSpecifier) {
         var deal = AmendWorkspace.inspect(
                 dealSource, "/generated/app.deal", DealUiDealSource.ADAPTER);
+        var app = UiAppInterface.inspect(dealSource, "/generated/app.deal", deal);
         UiModel.PackModule pack;
         try {
             pack = UiParser.parsePack(Path.of("/generated/platform-ui.dealui-pack"), packSource);
@@ -152,17 +162,17 @@ public final class CanonicalCompiler {
             failure.withSources(Map.of("/generated/platform-ui.dealui-pack", packSource));
             for (var producer : failure.diagnostics()) diagnostics.add(structured(producer,
                     new SemanticId("dealui:pack:platform"), List.of()));
-            return new Inspection(deal, null, "", "", null, false, diagnostics);
+            return new Inspection(deal, app, null, "", "", null, false, diagnostics);
         }
         ComponentPackSnapshot componentPack = componentPackSnapshot(pack);
         List<StructuredDiagnostic> diagnostics = new ArrayList<>(deal.diagnostics());
         if (hasErrors(diagnostics)) {
-            return new Inspection(deal, null, pack.version(), pack.digest(), componentPack, false, diagnostics);
+            return new Inspection(deal, app, null, pack.version(), pack.digest(), componentPack, false, diagnostics);
         }
         var dealUi = UiCompilerWorkspace.inspect(dealSource, dealUiSource, packSource, packSpecifier);
         diagnostics.addAll(dealUi.diagnostics());
         return new Inspection(
-                deal, dealUi, pack.version(), pack.digest(), componentPack,
+                deal, app, dealUi, pack.version(), pack.digest(), componentPack,
                 !hasErrors(diagnostics), diagnostics);
     }
 
@@ -292,8 +302,8 @@ public final class CanonicalCompiler {
             String source,
             String baseDigest,
             List<? extends AmendWorkspace.Operation> operations) {
-        return AmendWorkspace.apply(
-                source, "/generated/app.deal", baseDigest, operations, DealUiDealSource.ADAPTER);
+        return AmendWorkspace.apply(source, "/generated/app.deal", baseDigest, operations,
+                rejectingResolver(), DealUiDealSource.ADAPTER, CanonicalCompiler::dealUiContractDiagnostics);
     }
 
     public static ChangeInspection inspectDealChange(
@@ -356,8 +366,10 @@ public final class CanonicalCompiler {
     public static List<SemanticSlice> queryRootStateProducers(String source) {
         var inspected = AmendWorkspace.inspect(
                 source, "/generated/app.deal", rejectingResolver(), DealUiDealSource.ADAPTER);
+        var app = UiAppInterface.inspect(source, "/generated/app.deal", inspected);
+        if (app == null) return List.of();
         var module = new UiChecker().parseDeal(Path.of("/generated/app.deal"), source);
-        String root = inspected.appInterface().rootState();
+        String root = app.rootState();
         var owners = inspected.symbols().stream().filter(symbol -> {
             var function = module.functions().get(symbol.name());
             return function != null && !symbol.name().equals("initialState")
@@ -386,17 +398,8 @@ public final class CanonicalCompiler {
             String source,
             ChangeSetPrecondition precondition,
             List<? extends AmendWorkspace.Operation> operations) {
-        ChangeResult changed = AmendWorkspace.applyChecked(
-                source, "/generated/app.deal", precondition, operations,
-                rejectingResolver(), DealUiDealSource.ADAPTER);
-        if (!changed.accepted()) return changed;
-        List<StructuredDiagnostic> contractDiagnostics = dealUiContractDiagnostics(
-                changed.source(), changed.inspection(), operations);
-        if (contractDiagnostics.isEmpty()) return changed;
-        var previous = AmendWorkspace.inspect(
-                source, "/generated/app.deal", rejectingResolver(), DealUiDealSource.ADAPTER);
-        return new ChangeResult(
-                false, source, previous.sourceDigest(), previous, contractDiagnostics);
+        return AmendWorkspace.applyChecked(source, "/generated/app.deal", precondition, operations,
+                rejectingResolver(), DealUiDealSource.ADAPTER, CanonicalCompiler::dealUiContractDiagnostics);
     }
 
     private static List<StructuredDiagnostic> dealUiContractDiagnostics(
@@ -424,12 +427,11 @@ public final class CanonicalCompiler {
             return failure.diagnostics().stream().map(producer -> structured(producer, owner,
                     targetedScopes.isEmpty() ? transactionScopes : targetedScopes)).toList();
         }
-        if (inspection.appInterface() == null) {
-            return List.of();
-        }
+        var app = UiAppInterface.inspect(source, "/generated/app.deal", inspection);
+        if (app == null) return List.of();
         Set<String> requiredActions = new LinkedHashSet<>();
-        inspection.appInterface().actions().stream()
-                .map(deal.amend.CompilerProtocol.TypeSnapshot::name)
+        app.actions().stream()
+                .map(AppInterfaceSnapshot.TypeSnapshot::name)
                 .forEach(requiredActions::add);
         module.classes().values().stream()
                 .filter(UiModel.DealClass::exported)
@@ -445,9 +447,9 @@ public final class CanonicalCompiler {
             if (updates.size() == 1) continue;
             UiModel.DealFunction candidate = module.functions().values().stream()
                     .filter(function -> function.parameters().size() == 2)
-                    .filter(function -> function.parameters().get(0).name().equals(inspection.appInterface().rootState()))
+                    .filter(function -> function.parameters().get(0).name().equals(app.rootState()))
                     .filter(function -> function.parameters().get(1).name().equals(actionName))
-                    .filter(function -> function.returnType().name().equals(inspection.appInterface().rootState()))
+                    .filter(function -> function.returnType().name().equals(app.rootState()))
                     .findFirst().orElse(null);
             SemanticId actionId = inspection.symbols().stream()
                     .filter(symbol -> symbol.name().equals(actionName))
@@ -543,7 +545,7 @@ public final class CanonicalCompiler {
             case AmendWorkspace.ReplaceDeclaration ignored -> AmendWorkspace.REPLACE_DECLARATION;
             case AmendWorkspace.ReplaceFunctionBody ignored -> AmendWorkspace.REPLACE_FUNCTION_BODY;
             case AmendWorkspace.ReplaceBlockBody ignored -> AmendWorkspace.REPLACE_BLOCK_BODY;
-            case AmendWorkspace.SetCapabilities ignored -> AmendWorkspace.SET_CAPABILITIES;
+            case AmendWorkspace.ModuleCommentOperation value -> value.name();
         };
     }
 

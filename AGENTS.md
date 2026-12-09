@@ -12,7 +12,7 @@ Expose UI-only inspection/edit/repair operations on UiCompilerWorkspace; Canonic
 
 .dealui is authoritative; rebuild ephemeral checked graphs from source, AppInterface and pack bytes per request. IDs are compiler-owned, opaque and revision-scoped; comments/labels are not identities. Edits carry exact digests and validate atomically, preserving source on failure. Preserve sealed valid slots, dependency DAGs and strongly connected repair groups. Use core RepairDependencyGraph for SCC condensation and group reachability; UI retains dependency discovery and repair policy. Framework validation runs inside the shared DEAL transaction, never client-side broad repair.
 
-Query before addView/removal. Use semantic operations, not client text insertion. Consume versioned compiler AppInterface snapshots. Generalize only over syntax, typed facts, packs, capabilities and resource bounds; no app-specific validators/repairs or diagnostic-text routing.
+Query before addView/removal. Use semantic operations, not client text insertion. UI owns versioned AppInterface snapshots and capability comment operations; core owns checked transactions. Generalize only over syntax, typed facts, packs, capabilities and resource bounds; no app-specific validators/repairs or diagnostic-text routing.
 
 ## Application ownership
 
