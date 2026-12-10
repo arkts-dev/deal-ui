@@ -46,7 +46,6 @@ public final class UiChecker {
     private deal.amend.SourceSnapshot checkedSource;
     private Path applicationFile;
     private UiCheckedSource.Annotations annotations;
-    private final Map<String,Type.Func> functionTypes=new LinkedHashMap<>();
     private final Map<String,Type> handlerTypeKeys=new LinkedHashMap<>();
     private UiSemanticContext semantics;
     private UiCheckedSource.ImportPolicy importPolicy=(file,imported,resolved)->{};
@@ -79,7 +78,6 @@ public final class UiChecker {
         checkedSource = snapshot;
         applicationFile = file;
         annotations = new UiCheckedSource.Annotations(snapshot);
-        functionTypes.clear();
         handlerTypeKeys.clear();
         var module = dealModule(program, file, source);
         UiCheckedSource.handlers(snapshot, file.toAbsolutePath().normalize().toString(), module.handlers(), externalMemory);
@@ -686,13 +684,7 @@ public final class UiChecker {
     private UiModel.TypeRef primitive(String name) { return new UiModel.TypeRef(name, false, false); }
     private Type.Func functionSignature(String name) {
         String module=applicationFile.toAbsolutePath().normalize().toString();
-        return functionTypes.computeIfAbsent(name,key->{
-            for(var reference:checkedSource.references()) if(reference.kind()==deal.amend.ReferenceKind.DECLARATION && reference.occurrence().module().equals(module) && reference.target().isPresent()) {
-                var binding=checkedSource.binding(reference.target().orElseThrow());
-                if(checkedSource.node(binding.declaration()) instanceof FunctionDeclaration function && function.name().equals(key))return (Type.Func)binding.type();
-            }
-            throw new IllegalStateException("Missing checked function signature: "+key);
-        });
+        return UiCheckedSource.functionSignature(checkedSource.modules().get(module),name);
     }
     /** DEAL-only transactions know the initializer's nominal carrier, but not the view's root. */
     void requireInitializer(UiModel.DealModule deal, String rootState) {

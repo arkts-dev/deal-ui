@@ -90,11 +90,18 @@ final class UiCheckedSource {
         }
     }
     static Type localClass(SourceSnapshot source, Path file, String name) {
-        for(var reference:source.references()) if(reference.kind()==ReferenceKind.DECLARATION && reference.occurrence().module().equals(file.toAbsolutePath().normalize().toString()) && reference.target().isPresent()) {
-            var binding=source.binding(reference.target().orElseThrow());
-            if(source.node(binding.declaration()) instanceof ClassDeclaration cls && cls.name().equals(name))return binding.type();
-        }
+        var unit = source.modules().get(file.toAbsolutePath().normalize().toString());
+        if (unit != null && unit.checks().symbolTable().resolveLocal(name) instanceof Symbol.ClassSymbol cls
+                && cls.declarationRange() != null)
+            return new Type.Class(cls.name(), cls.identity(), cls.modulePath());
         return Type.Error.INSTANCE;
+    }
+
+    static Type.Func functionSignature(SourceModule unit, String name) {
+        if (unit.checks().symbolTable().resolveLocal(name) instanceof Symbol.FunctionSymbol function
+                && function.declaration() != null)
+            return function.funcType();
+        throw new IllegalStateException("Missing checked function signature: " + name);
     }
     static void handlers(SourceSnapshot source, String module, List<UiModel.Handler> handlers,
                          Map<String,Map<String,EffectAnalysis.ExternalMemory>> externalMemory) {

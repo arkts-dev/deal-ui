@@ -43,6 +43,7 @@ public final class UiCoreParityTest {
         expect("UI2036", () -> check("export class State {}export class Other {}export class Go {}\n// @ui-update\nexport function go(s: Other, a: Go): Other {return s;}", "ui.Data(value: 0)", "number", ""));
         typeEnvironmentOmitsExecutableDeclarations();
         checkedAnnotationContexts();
+        checkedModuleSignatures();
         System.out.println("UiCoreParityTest: core compatibility, members, declarations and root-state handlers");
     }
     private static void typeEnvironmentOmitsExecutableDeclarations() {
@@ -78,6 +79,25 @@ public final class UiCoreParityTest {
         if (deal.types.Types.equals(state.type(),other.type())
                 || !deal.types.Types.equals(other.type(),UiCheckedSource.localClass(source,foreign,"State")))
             throw new AssertionError("Relative import contexts were conflated");
+    }
+    private static void checkedModuleSignatures() {
+        var checker = new UiChecker();
+        var file = ROOT.resolve("app.deal");
+        checker.parseDeal(file, """
+            class PrivateState {}
+            function read(value: PrivateState): PrivateState {
+                let shadow = (read: string): string => read;
+                return value;
+            }
+            """);
+        var source = checker.sourceSnapshot();
+        var state = UiCheckedSource.localClass(source,file,"PrivateState");
+        var signature = UiCheckedSource.functionSignature(source.modules().get(file.toString()),"read");
+        if (!(state instanceof deal.types.Type.Class) || !signature.paramTypes().equals(java.util.List.of(state))
+                || !signature.returnType().equals(state))
+            throw new AssertionError("Module signature lost its checked nominal declaration");
+        if (UiCheckedSource.localClass(source,file,"Error") != deal.types.Type.Error.INSTANCE)
+            throw new AssertionError("Intrinsic Error is not an application declaration");
     }
     private static void rejects(String from, String to) {
         expect("UI2031", () -> check("export class State {a: " + from + ";}", "H(v: state.a)", "number",
