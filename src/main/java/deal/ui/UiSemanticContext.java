@@ -18,6 +18,8 @@ final class UiSemanticContext {
     private final Map<String,String> names = new LinkedHashMap<>();
     private final Map<deal.identity.CanonicalClassIdentity,String> displayNames = new HashMap<>();
     private final Map<String,Type> types = new HashMap<>();
+    private record ContextualKey(String text,Type expected,Map<String,Type> variables) {}
+    private final Set<ContextualKey> admitted=new HashSet<>();
     UiSemanticContext(SourceSnapshot base, Path file, Map<String,String> aliases,
             Map<String,UiModel.PackClass> packs) {
         module = file.toAbsolutePath().normalize().toString();
@@ -204,6 +206,10 @@ final class UiSemanticContext {
         throw new UiDiagnostic("UI2026","Invalid pack default expression",value.span().file(),value.span().line(),value.span().column());
     }
     private void contextual(String text,Type expected,Map<String,Type> variables,UiModel.Span span,String code) {
+        // Successful checks depend only on this frozen environment, the typed
+        // inputs and expression. Rejections still belong to the actual use site.
+        var key=new ContextualKey(text,expected,Map.copyOf(variables));
+        if(admitted.contains(key))return;
         var checked=SourceAnalysis.checkFragment(new FragmentInput(span.file().toString(),text,FragmentKind.EXPRESSION,Optional.of(expected)),new FragmentContext(source,module,variables,Map.of()));
         var error=checked.snapshot().diagnostics().stream().filter(d->d.severity().equals("error")).findFirst();
         if(error.isPresent()) {
@@ -211,6 +217,7 @@ final class UiSemanticContext {
             String mapped=code.equals("UI2030") && !Set.of("E4001","E4002").contains(diagnostic.code())?"UI2031":code;
             throw new UiDiagnostic(mapped,diagnostic.message(),span.file(),span.line(),span.column(),span.endLine(),span.endColumn(),diagnostic.facts().expected(),diagnostic.facts().actual()).withFacts(diagnostic.facts());
         }
+        admitted.add(key);
     }
     private static void expressionValid(SourceSnapshot snapshot,UiModel.Expr expression) {
         var error=snapshot.diagnostics().stream().filter(d->d.severity().equals("error")).findFirst();

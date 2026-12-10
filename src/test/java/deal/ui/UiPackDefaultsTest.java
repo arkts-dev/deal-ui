@@ -14,6 +14,10 @@ public final class UiPackDefaultsTest {
             var checker = new UiChecker();
             UiCoreParityTest.expect("UI2026", () -> checker.check(Path.of("root/view.dealui"), UiParser.parseViews(Path.of("root/view.dealui"), "import * as app from \"./app\";import * as ui from \"./pack\";\n// @ui-root\nexport view Root(state: app.State): View {ui.Data()}"), Path.of("root/app.deal"), checker.parseDeal(Path.of("root/app.deal"), "export class State {}" + UiCoreParityTest.INITIALIZER), Map.of("./pack", UiParser.parsePack(Path.of("root/pack"), bad))));
         }
+        // Repeating an admitted expression does not admit it at a different type.
+        var checker = new UiChecker();
+        String repeated = "export class Props {first: number = 1; second: number = 1; bad: string = 1;}export component Data(props: Props): View;";
+        UiCoreParityTest.expect("UI2026", () -> checker.check(Path.of("root/view.dealui"), UiParser.parseViews(Path.of("root/view.dealui"), "import * as app from \"./app\";import * as ui from \"./pack\";\n// @ui-root\nexport view Root(state: app.State): View {ui.Data()}"), Path.of("root/app.deal"), checker.parseDeal(Path.of("root/app.deal"), "export class State {}" + UiCoreParityTest.INITIALIZER), Map.of("./pack", UiParser.parsePack(Path.of("root/pack"), repeated))));
         System.out.println("UiPackDefaultsTest: typed defaults and token initializers; unknown/cyclic references reject");
     }
     private static void check(String[] pair, boolean valid) {
