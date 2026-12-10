@@ -96,7 +96,9 @@ public final class UiModel {
     public record View(boolean exported, boolean root, String name, List<Parameter> parameters, List<Node> nodes, Span span) {
         public View { parameters = List.copyOf(parameters); nodes = List.copyOf(nodes); }
     }
-    public record SyntaxEnvelope(Span body, Span arguments) {}
+    public record SyntaxEnvelope(Span body, Span arguments, boolean implicitElseBody) {
+        public SyntaxEnvelope(Span body, Span arguments) { this(body, arguments, false); }
+    }
     public record ViewModule(List<Import> imports, List<View> views, String source, Map<Span,SyntaxEnvelope> geometry) {
         public ViewModule { imports = List.copyOf(imports); views = List.copyOf(views); geometry = immutable(geometry); }
     }

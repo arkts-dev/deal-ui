@@ -194,14 +194,7 @@ public final class UiParser {
                 start
             );
         }
-        if (match("When")) {
-            require("(");
-            UiModel.Expr condition = expression();
-            require(")");
-            List<UiModel.Node> yes = nodes();
-            List<UiModel.Node> no = match("Else") ? nodes() : List.of();
-            return new UiModel.When(condition, yes, no, span(start));
-        }
+        if (at("When")) return whenNode(false);
         if (match("ForEach")) {
             require("(");
             if (!at(K.ID)) unsupported("UI1022", "ForEach requires a direct collection path; prepare computed collections in DEAL", peek());
@@ -245,6 +238,23 @@ public final class UiParser {
         match(";");
         geometry.put(span(start),new UiModel.SyntaxEnvelope(childBlock,argumentSpan));
         return new UiModel.Call(name, arguments, children, childBlock, span(start));
+    }
+
+    private UiModel.When whenNode(boolean implicitElseBody) {
+        T start = require("When");
+        require("(");
+        UiModel.Expr condition = expression();
+        require(")");
+        List<UiModel.Node> yes = nodes();
+        List<UiModel.Node> no = List.of();
+        if (match("Else")) {
+            if (at("When")) no = List.of(whenNode(true));
+            else if (at("{")) no = nodes();
+            else fail("UI1009", "Expected '{' or 'When' after Else", peek());
+        }
+        UiModel.Span span = span(start);
+        if (implicitElseBody) geometry.put(span, new UiModel.SyntaxEnvelope(null, null, true));
+        return new UiModel.When(condition, yes, no, span);
     }
 
     private UiModel.Expr expression() {

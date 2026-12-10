@@ -710,11 +710,11 @@ public final class UiCompilerWorkspace {
                 }
                 case ReplaceSubtree value -> {
                     if (target.kind().equals("view")) return wrongKind(base, operation, target, "node");
-                    replacements.add(new Replacement(target.start(), target.end(), value.source().trim(), false));
+                    replacements.add(replaceNode(target, value.source().trim(), dealUiSource));
                 }
                 case RemoveNode ignored -> {
                     if (target.kind().equals("view")) return wrongKind(base, operation, target, "node");
-                    replacements.add(new Replacement(target.start(), target.end(), "", false));
+                    replacements.add(replaceNode(target, "", dealUiSource));
                 }
                 case InsertChild value -> {
                     if (value.source() == null || value.source().isBlank()) {
@@ -740,7 +740,7 @@ public final class UiCompilerWorkspace {
                                 "container node", "invalid destination", List.of(), "queryDealUiNode"));
                     }
                     String moved = dealUiSource.substring(target.start(), target.end());
-                    replacements.add(new Replacement(target.start(), target.end(), "", false));
+                    replacements.add(replaceNode(target, "", dealUiSource));
                     replacements.add(new Replacement(insertionOffset(base, parent, value.index()),
                             insertionOffset(base, parent, value.index()), moved, true));
                     changedViews.add(parent.ownerViewId());
@@ -1039,7 +1039,7 @@ public final class UiCompilerWorkspace {
         targets.put(documentId, new Target(
                 documentId, documentId, "document", null,
                 uiSource.length(), uiSource.length(), uiSource.length(), uiSource.length(),
-                false, List.of(), Map.of(), List.of(), -1));
+                false, List.of(), Map.of(), List.of(), -1, false));
         try {
             Path dealFile = Path.of("/generated/app.deal");
             Path uiFile = Path.of("/generated/app.dealui");
@@ -1057,7 +1057,7 @@ public final class UiCompilerWorkspace {
                         viewId, viewId, "view", range(view.span(), index),
                         index.offset(view.span().line(), view.span().column()),
                         index.offsetAfter(view.span().endLine(), view.span().endColumn()),
-                        index.offset(body.line(),body.column())+1, index.offsetAfter(body.endLine(),body.endColumn())-1, true, roots, Map.of(), List.of(), -1);
+                        index.offset(body.line(),body.column())+1, index.offsetAfter(body.endLine(),body.endColumn())-1, true, roots, Map.of(), List.of(), -1, false);
                 targets.put(viewId, viewTarget);
                 viewSnapshots.add(new UiViewSnapshot(
                         viewId, view.name(), view.root(), range(view.span(), index),
@@ -1343,7 +1343,8 @@ public final class UiCompilerWorkspace {
             Target target = new Target(
                     id, viewId, kind, range(node.span(), index), start, end,
                     childStart, childEnd,
-                    childBlock, childIds, properties, writableProperties, argumentEnd);
+                    childBlock, childIds, properties, writableProperties, argumentEnd,
+                    envelope != null && envelope.implicitElseBody());
             targets.put(id, target);
             snapshots.add(new UiNodeSnapshot(
                     id, viewId, parentId, kind, component, range(node.span(), index),
@@ -1414,6 +1415,12 @@ public final class UiCompilerWorkspace {
         if (index == parent.children().size()) return parent.contentEnd();
         Target child = analysis.targets().get(parent.children().get(index));
         return child.start();
+    }
+
+    private static Replacement replaceNode(Target target, String value, String source) {
+        // A shorthand else has no authored braces to contain a replacement or an empty branch.
+        if (target.implicitElseBody()) value = "{" + formatBlockContent(value, source, target.start()) + "}";
+        return new Replacement(target.start(), target.end(), value, false);
     }
 
     private static String applyReplacements(String source, List<Replacement> replacements, SourceIndex index) {
@@ -1607,7 +1614,8 @@ public final class UiCompilerWorkspace {
             List<SemanticId> children,
             Map<String, DiagnosticRange> properties,
             List<String> writableProperties,
-            int argumentEnd) {}
+            int argumentEnd,
+            boolean implicitElseBody) {}
 
     private record Replacement(int start, int end, String source, boolean blockContent) {}
 

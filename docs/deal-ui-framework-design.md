@@ -61,7 +61,7 @@ ActionLiteral ::= 'action' QualifiedName '{' ActionFieldList? '}'
 ActionFieldList ::= ActionField (',' ActionField)* ','?
 ActionField ::= Identifier ':' UiExpr
 
-WhenNode ::= 'When' '(' UiExpr ')' ViewBody ('Else' ViewBody)?
+WhenNode ::= 'When' '(' UiExpr ')' ViewBody ('Else' (ViewBody | WhenNode))?
 
 ForEachNode ::=
     'ForEach' '('
@@ -117,6 +117,7 @@ Quoted terminals are contextual.
 
 - Imports lead. One exported `@ui-root` selects state. The application exports a synchronous, zero-argument `initialState` returning that exact nominal class.
 - Views are pure. Paths start at parameters, items, tokens, actions, or payloads; nullable traversal fails.
+- `Else When(b) { ... }` is shorthand for `Else { When(b) { ... } }`, including branch refinements and render identity.
 - Type projection preserves nullability at every array depth, independently of readonly qualifiers: `(T | null)[]` is not `T[] | null`. View/pack annotations, imported DEAL types, checked contracts and generated signatures retain that distinction. Writable arrays require exact element types; readonly views may widen element nullability without changing storage.
 - Event `ActionLiteral` binds declared `payload`.
 - Nominal actions are checked statically and dynamically. `When` takes `boolean`; `ForEach` takes `T[]` and a unique `number|string` key.

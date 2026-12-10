@@ -70,6 +70,7 @@ public final class UiCompilerWorkspaceTest {
         absentDeclaredPropertyCanBeInserted();
         childInsertionUsesTheActualChildBlock();
         parserGeometryIgnoresQuotedAndCommentDelimiters();
+        elseWhenEditsUseAuthoredSpans();
         staleNodeCannotModifyNewRevision();
         canonicalFacadeBlocksCrossArtifactMismatch();
         initializerMustMatchTheGeneratedBridge();
@@ -490,6 +491,46 @@ public final class UiCompilerWorkspaceTest {
         var child=UiCompilerWorkspace.apply(DEAL,source,PACK,"./ui.pack",inspection.sourceDigest(),
                 List.of(new UiCompilerWorkspace.InsertChild(column.id(),column.children().size(),"ui.Text(value: \"last\")")));
         check(child.accepted()&&child.source().indexOf("\"last\"")>child.source().indexOf("ui.Button"),"parser body envelope ignores nested action/string/comment braces");
+    }
+
+    private static void elseWhenEditsUseAuthoredSpans() {
+        String nested = "When(state.count === 1) { ui.Text(value: \"One\") } Else { ui.Text(value: \"Many\") }";
+        String source = UI.replace("ui.Text(value: state.title)",
+                "When(state.count === 0) { ui.Text(value: \"Zero\") } Else /* 😀 { */ " + nested);
+        var inspection = UiCompilerWorkspace.inspect(DEAL, source, PACK, "./ui.pack");
+        check(inspection.diagnostics().isEmpty(), "Else When fixture checks: " + inspection.diagnostics());
+        var inner = inspection.nodes().stream().filter(n -> n.kind().equals("when")).findFirst().orElseThrow();
+        check(UiCompilerWorkspace.queryNode(DEAL, source, PACK, "./ui.pack", inner.id()).source().equals(nested),
+                "the inner When range must exclude Else, intervening trivia and the following sibling");
+        var lastLeaf = inner.children().getLast();
+        var property = UiCompilerWorkspace.apply(DEAL, source, PACK, "./ui.pack", inspection.sourceDigest(),
+                List.of(new UiCompilerWorkspace.SetProperty(lastLeaf, "value", "\"Other\"")));
+        check(property.accepted() && property.source().equals(source.replace("\"Many\"", "\"Other\"")),
+                "property edit must preserve the authored shorthand and all siblings");
+        var replaced = UiCompilerWorkspace.apply(DEAL, source, PACK, "./ui.pack", inspection.sourceDigest(),
+                List.of(new UiCompilerWorkspace.ReplaceSubtree(inner.id(), "ui.Text(value: \"Other\")")));
+        check(replaced.accepted() && replaced.source().matches(java.util.regex.Pattern.quote(source.substring(0, source.indexOf(nested)))
+                        + "\\{\\s*" + java.util.regex.Pattern.quote("ui.Text(value: \"Other\")") + "\\s*}"
+                        + java.util.regex.Pattern.quote(source.substring(source.indexOf(nested) + nested.length()))),
+                "replacement must create a braced else body without changing surrounding source: " + replaced.diagnostics());
+        var removed = UiCompilerWorkspace.apply(DEAL, source, PACK, "./ui.pack", inspection.sourceDigest(),
+                List.of(new UiCompilerWorkspace.RemoveNode(inner.id())));
+        check(removed.accepted() && removed.source().equals(source.replace(nested, "{}")),
+                "removing the nested When must leave a valid empty else body");
+        var column = inspection.nodes().stream().filter(n -> n.component().equals("ui.Column")).findFirst().orElseThrow();
+        var moved = UiCompilerWorkspace.apply(DEAL, source, PACK, "./ui.pack", inspection.sourceDigest(),
+                List.of(new UiCompilerWorkspace.MoveNode(inner.id(), column.id(), column.children().size())));
+        check(moved.accepted() && moved.source().contains("Else /* 😀 { */ {}")
+                        && moved.source().indexOf(nested) > moved.source().indexOf("ui.Button"),
+                "moving a shorthand branch must leave an empty else and preserve the moved subtree");
+        for (String malformed : List.of("Else ui.Text(value: \"Other\")", "Else When(state.count === 1) ui.Text(value: \"One\")", "Else", "Else \"When\"")) {
+            try {
+                UiParser.parseViews(java.nio.file.Path.of("app.dealui"), source.replace("Else /* 😀 { */ " + nested, malformed));
+                throw new AssertionError("Invalid Else admitted: " + malformed);
+            } catch (UiDiagnostic expected) {
+                check(expected.code().equals("UI1009"), "invalid else syntax rejects: " + malformed);
+            }
+        }
     }
 
     private static void canonicalFacadeBlocksCrossArtifactMismatch() {
