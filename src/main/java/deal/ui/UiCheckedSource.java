@@ -132,17 +132,27 @@ final class UiCheckedSource {
             boolean writes = summary.writes().stream().anyMatch(p -> !p.steps().isEmpty() && p.root() instanceof HeapRoot.Binding b && borrowed.contains(b.binding()));
             // Returning state or a completion containing borrowed data is permitted;
             // unresolved external escapes remain unverified below.
-            var returned = new LinkedHashSet<>(summary.returns());
-            boolean changed;
-            do { changed=false;
-                for(var alias:summary.aliases()) if(returned.stream().anyMatch(r -> contains(r,alias.slot()))) changed|=returned.addAll(alias.targets());
-            } while(changed);
+            var returned = returnedPaths(summary);
             boolean escapes = summary.escapes().stream().anyMatch(p -> p.root() instanceof HeapRoot.Binding b && borrowed.contains(b.binding())
                 && reference(source,p) && returned.stream().noneMatch(r -> contains(r,p)));
             if (writes || escapes || !summary.unknowns().isEmpty()) throw new UiDiagnostic(writes ? "UI2050" : "UI2051",
                 writes ? "UI handler writes borrowed state or action" : "UI handler '"+handler.name()+"' has an unverified borrowed-value boundary: "+summary.unknowns().stream().map(unknown->unknown.kind()+" at "+(source.node(unknown.at()) instanceof FunctionDeclaration function ? function.name() : SourcePrinter.print(source,unknown.at(),new PrintContext(Map.of(),Map.of())).source())).toList(),
                 handler.span().file(), handler.span().line(), handler.span().column());
         });
+    }
+    static Set<AccessPath> returnedPaths(EffectSummary summary) {
+        var aliases = new HashMap<HeapRoot,List<Alias>>();
+        for (var alias : summary.aliases())
+            aliases.computeIfAbsent(alias.slot().root(), ignored -> new ArrayList<>()).add(alias);
+        var returned = new LinkedHashSet<>(summary.returns());
+        var pending = new ArrayDeque<>(returned);
+        while (!pending.isEmpty()) {
+            var path = pending.removeFirst();
+            for (var alias : aliases.getOrDefault(path.root(), List.of()))
+                if (contains(path,alias.slot()))
+                    for (var target : alias.targets()) if (returned.add(target)) pending.addLast(target);
+        }
+        return returned;
     }
     private static boolean contains(AccessPath parent,AccessPath child) {
         return parent.root().equals(child.root()) && child.steps().size()>=parent.steps().size()

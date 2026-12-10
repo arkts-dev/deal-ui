@@ -24,7 +24,27 @@ public final class UiBorrowedValuesTest {
     private static void accept(String body) {
         new UiChecker().parseDeal(Path.of("borrow.deal"), source(body)); checks++;
     }
+    private static void returnedClosure() {
+        var source = UiCheckedSource.check(Path.of("return.deal"), "function f(a: number[]): number[] { return a; }", java.util.Map.of(), new java.util.HashMap<>(), (a,b,c) -> {});
+        var revision = source.revision();
+        var root = new deal.amend.HeapRoot.Binding(new deal.amend.BindingRef(revision, "return.deal", 1));
+        var paths = new java.util.ArrayList<deal.amend.AccessPath>();
+        for (int i=0; i<128; i++) paths.add(new deal.amend.AccessPath(new deal.amend.HeapRoot.Binding(new deal.amend.BindingRef(revision,"return.deal",i+2)),List.of()));
+        var start = new deal.amend.AccessPath(root,List.of());
+        var aliases = new java.util.LinkedHashSet<deal.amend.Alias>();
+        var at = new deal.amend.NodeRef<>(revision,"return.deal",0);
+        for (int i=0;i<paths.size();i++) {
+            var parent = i==0?start:paths.get(i-1);
+            aliases.add(new deal.amend.Alias(at,new deal.amend.AccessPath(parent.root(),List.of(new deal.amend.PathStep.Element())),java.util.Set.of(paths.get(i))));
+        }
+        aliases.add(new deal.amend.Alias(at,paths.getLast(),java.util.Set.of(start)));
+        var expected=new java.util.HashSet<>(paths); expected.add(start);
+        var summary=new deal.amend.EffectSummary(java.util.Set.of(),java.util.Set.of(),java.util.Set.of(),java.util.Set.of(),java.util.Set.of(start),aliases,java.util.Set.of());
+        if(!UiCheckedSource.returnedPaths(summary).equals(expected))throw new AssertionError("Transitive returned aliases including cycles");
+        checks++;
+    }
     public static void main(String[] args) throws Exception {
+        returnedClosure();
         for (String body : List.of(
                 "state.ns.push(9);", "state.ns.pop();", "state.ns.splice(0, 1);",
                 "for (let i: number = 0; i < state.ns.length; i++) state.ns[i] = 9;",
