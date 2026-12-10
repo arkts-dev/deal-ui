@@ -45,8 +45,7 @@ public final class UiChecker {
     }
     private deal.amend.SourceSnapshot checkedSource;
     private Path applicationFile;
-    private record AnnotationKey(String name,Map<String,String> imports,Path context) {}
-    private final Map<AnnotationKey,String> applicationTypes=new LinkedHashMap<>();
+    private UiCheckedSource.Annotations annotations;
     private final Map<String,Type.Func> functionTypes=new LinkedHashMap<>();
     private final Map<String,Type> handlerTypeKeys=new LinkedHashMap<>();
     private UiSemanticContext semantics;
@@ -79,7 +78,7 @@ public final class UiChecker {
         var program = snapshot.modules().get(file.toAbsolutePath().normalize().toString()).ast();
         checkedSource = snapshot;
         applicationFile = file;
-        applicationTypes.clear();
+        annotations = new UiCheckedSource.Annotations(snapshot);
         functionTypes.clear();
         handlerTypeKeys.clear();
         var module = dealModule(program, file, source);
@@ -155,7 +154,7 @@ public final class UiChecker {
             if(name.contains(".")) {
                 String alias=name.substring(0,name.indexOf('.'));
                 if(aliases.containsKey(alias) && !packSpecifiers.contains(aliases.get(alias))
-                        && UiCheckedSource.annotation(checkedSource,viewFile,Map.of(alias,aliases.get(alias)),name).missingExport())
+                        && annotations.select(viewFile,Map.of(alias,aliases.get(alias)),name).missingExport())
                     error("UI2004","View annotation names a non-exported class '"+name+"'",view.span());
             }
             return name;
@@ -780,18 +779,14 @@ public final class UiChecker {
     }
 
     private String localType(String name, Map<String, String> aliases, Path dealFile, UiModel.DealModule deal, Path importContext) {
-        return applicationTypes.computeIfAbsent(new AnnotationKey(name,Map.copyOf(aliases),importContext),key->{
-            Map<String,String> imports=Map.of();
-            if(name.contains(".")) {
-                String alias=name.substring(0,name.indexOf('.'));
-                if(!aliases.containsKey(alias))return name;
-                imports=Map.of(alias,aliases.get(alias));
-            }
-            var selected=UiCheckedSource.annotation(checkedSource,imports.isEmpty()?dealFile:importContext,imports,name).type();
-            if(selected instanceof Type.Class)for(String candidate:deal.classes().keySet())
-                if(Types.equals(selected,UiCheckedSource.localClass(checkedSource,dealFile,candidate)))return candidate;
-            return name;
-        });
+        int dot=name.indexOf('.');
+        if(dot<0)return name;
+        String alias=name.substring(0,dot);
+        if(!aliases.containsKey(alias))return name;
+        var selected=annotations.select(importContext,Map.of(alias,aliases.get(alias)),name).type();
+        if(selected instanceof Type.Class cls && deal.classes().containsKey(cls.name())
+                && Types.equals(cls,UiCheckedSource.localClass(checkedSource,dealFile,cls.name())))return cls.name();
+        return name;
     }
 
     private UiModel.DealModule dealModule(ProgramNode program, Path file, String source) {

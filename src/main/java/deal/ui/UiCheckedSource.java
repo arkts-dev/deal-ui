@@ -62,27 +62,32 @@ final class UiCheckedSource {
             }
         }
     }
-    /** Resolve UI annotation spelling in a real import context, never by path/name equivalence. */
+    /** One checked import context serves all nominal-name queries for that context. */
     record Annotation(Type type,boolean missingExport) {}
-    static Annotation annotation(SourceSnapshot base, Path file, Map<String,String> imports, String text) {
-        String module=file.toAbsolutePath().normalize().toString();
-        SourceSnapshot declarations=base;
-        if(!imports.isEmpty()) {
-            module=file.toAbsolutePath().normalize()+".ui-annotation.deal";
-            var sources=new LinkedHashMap<String,String>();
-            base.modules().forEach((key,value)->sources.put(key,value.source()));
-            StringBuilder context=new StringBuilder();
-            imports.forEach((alias,path)->context.append("import * as ").append(alias).append(" from ")
-                .append(UiSemanticContext.quote(path)).append(";\n"));
-            sources.put(module,context.toString());
-            declarations=SourceAnalysis.check(sources,CLOSED);
+    static final class Annotations {
+        private record Context(Path file,Map<String,String> imports) {}
+        private final SourceSnapshot base;
+        private final Map<Context,Map<String,Symbol>> contexts=new HashMap<>();
+        Annotations(SourceSnapshot base) { this.base=base; }
+        Annotation select(Path file,Map<String,String> imports,String name) {
+            if(imports.isEmpty())return new Annotation(localClass(base,file,name),false);
+            var symbols=contexts.computeIfAbsent(new Context(file.toAbsolutePath().normalize(),Map.copyOf(imports)),this::check);
+            int dot=name.indexOf('.');
+            if(dot<0 || !(symbols.get(name.substring(0,dot)) instanceof Symbol.ModuleSymbol imported))
+                return new Annotation(Type.Error.INSTANCE,false);
+            Type type=imported.exports().get(name.substring(dot+1));
+            return new Annotation(type==null?Type.Error.INSTANCE:type,type==null);
         }
-        var result=SourceAnalysis.checkFragment(new FragmentInput(file.toString(),text,FragmentKind.TYPE,Optional.empty()),
-            new FragmentContext(declarations,module,Map.of(),Map.of()));
-        if(result.snapshot().diagnostics().stream().anyMatch(d->d.severity().equals("error")))
-            return new Annotation(Type.Error.INSTANCE,result.snapshot().diagnostics().stream().anyMatch(d->d.facts().reason().equals("module.export-missing")));
-        Object root=result.snapshot().node(result.root().orElseThrow());
-        return new Annotation(result.snapshot().modules().get(module).checks().selections().annotations().getOrDefault(root,Type.Error.INSTANCE),false);
+        private Map<String,Symbol> check(Context context) {
+            String module=context.file()+".ui-annotation.deal";
+            while(base.modules().containsKey(module))module+=".deal";
+            StringBuilder text=new StringBuilder();
+            context.imports().forEach((alias,path)->text.append("import * as ").append(alias).append(" from ")
+                .append(UiSemanticContext.quote(path)).append(";\n"));
+            var checked=SourceAnalysis.extend(base,Map.of(module,text.toString()));
+            if(checked.diagnostics().stream().anyMatch(d->d.severity().equals("error")))return Map.of();
+            return checked.modules().get(module).checks().symbolTable().symbols();
+        }
     }
     static Type localClass(SourceSnapshot source, Path file, String name) {
         for(var reference:source.references()) if(reference.kind()==ReferenceKind.DECLARATION && reference.occurrence().module().equals(file.toAbsolutePath().normalize().toString()) && reference.target().isPresent()) {

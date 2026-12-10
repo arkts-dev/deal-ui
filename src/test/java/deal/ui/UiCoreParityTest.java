@@ -42,6 +42,7 @@ public final class UiCoreParityTest {
         expect("UI1010", () -> UiParser.parsePack(ROOT.resolve("bad.pack"), "export class Props {x: number; x: string;}"));
         expect("UI2036", () -> check("export class State {}export class Other {}export class Go {}\n// @ui-update\nexport function go(s: Other, a: Go): Other {return s;}", "ui.Data(value: 0)", "number", ""));
         typeEnvironmentOmitsExecutableDeclarations();
+        checkedAnnotationContexts();
         System.out.println("UiCoreParityTest: core compatibility, members, declarations and root-state handlers");
     }
     private static void typeEnvironmentOmitsExecutableDeclarations() {
@@ -58,6 +59,25 @@ public final class UiCoreParityTest {
                 "ui.Data(value: state.items.length)", "number", "");
         expect("E5003", () -> check("export class State {} function broken(): number { return \"wrong\"; }",
                 "ui.Data(value: 0)", "number", ""));
+    }
+    private static void checkedAnnotationContexts() {
+        var app=ROOT.resolve("app.deal");
+        var foreign=ROOT.resolve("nested/app.deal");
+        var source=deal.amend.SourceAnalysis.check(Map.of(
+                app.toString(),"export class State {} export class Action {} class Hidden {}",
+                foreign.toString(),"export class State {}"),UiCheckedSource.CLOSED);
+        var annotations=new UiCheckedSource.Annotations(source);
+        var imports=Map.of("app","./app");
+        var view=ROOT.resolve("view.dealui");
+        var state=annotations.select(view,imports,"app.State");
+        if (!deal.types.Types.equals(state.type(),UiCheckedSource.localClass(source,app,"State"))
+                || !deal.types.Types.equals(annotations.select(view,imports,"app.Action").type(),UiCheckedSource.localClass(source,app,"Action"))
+                || !annotations.select(view,imports,"app.Hidden").missingExport())
+            throw new AssertionError("Shared checked import context lost export facts");
+        var other=annotations.select(foreign.resolveSibling("view.dealui"),imports,"app.State");
+        if (deal.types.Types.equals(state.type(),other.type())
+                || !deal.types.Types.equals(other.type(),UiCheckedSource.localClass(source,foreign,"State")))
+            throw new AssertionError("Relative import contexts were conflated");
     }
     private static void rejects(String from, String to) {
         expect("UI2031", () -> check("export class State {a: " + from + ";}", "H(v: state.a)", "number",
