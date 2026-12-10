@@ -10,6 +10,7 @@ import java.util.*;
 /** UI syntax adapter. All type selection and branch refinement is checked by DEAL. */
 final class UiSemanticContext {
     private final SourceSnapshot source;
+    private final SourceAnalysis.PreparedFragments fragments;
     private record ExpressionKey(UiModel.Expr expression, Map<String,UiModel.TypeRef> scope, Map<String,UiModel.Token> tokens) {}
     private record BranchKey(ExpressionKey expression, boolean matching) {}
     private final Map<ExpressionKey,UiModel.TypeRef> expressionTypes = new HashMap<>();
@@ -76,6 +77,7 @@ final class UiSemanticContext {
         texts.put(module,imports+typeEnvironment(app.ast())+addition);
         source=SourceAnalysis.check(texts,UiCheckedSource.CLOSED);
         valid(source,new UiModel.Span(file,1,1));
+        fragments=SourceAnalysis.prepareFragments(source,module);
         source.modules().get(module).checks().symbolTable().symbols().forEach((name,symbol) -> {
             if(symbol instanceof Symbol.ClassSymbol cls) {
                 String display=names.entrySet().stream().filter(e->e.getValue().equals(name)).map(Map.Entry::getKey).findFirst().orElse(name);
@@ -102,7 +104,7 @@ final class UiSemanticContext {
     Type core(UiModel.TypeRef ref) {
         String text=ref.sourceType(UiTypes.rename(ref.name(),this::spelling));
         return types.computeIfAbsent(text,key -> {
-            var checked=SourceAnalysis.checkFragment(new FragmentInput("ui-type",key,FragmentKind.TYPE,Optional.empty()),new FragmentContext(source,module,Map.of(),Map.of()));
+            var checked=fragments.check(new FragmentInput("ui-type",key,FragmentKind.TYPE,Optional.empty()),Map.of(),false);
             valid(checked.snapshot(),new UiModel.Span(Path.of("ui-type"),1,1));
             Object node=checked.snapshot().node(checked.root().orElseThrow());
             return checked.snapshot().modules().get(module).checks().selections().annotations().get(node);
@@ -160,7 +162,7 @@ final class UiSemanticContext {
         var variables=new LinkedHashMap<String,Type>();
         scope.forEach((name,type)->{if(!name.contains("."))variables.put(name,core(type));});
         String text=expression(expression,scope,tokens);
-        var checked=SourceAnalysis.checkFragment(new FragmentInput(expression.span().file().toString(),text,FragmentKind.EXPRESSION,Optional.empty()),new FragmentContext(source,module,variables,Map.of()));
+        var checked=fragments.check(new FragmentInput(expression.span().file().toString(),text,FragmentKind.EXPRESSION,Optional.empty()),variables,false);
         expressionValid(checked.snapshot(),expression);
         @SuppressWarnings("unchecked") var root=(NodeRef<ExpressionNode>)checked.root().orElseThrow();
         return project(checked.snapshot().type(root));
@@ -170,7 +172,7 @@ final class UiSemanticContext {
         if(core(type(owner,scope,tokens)) instanceof Type.Table)return true;
         var variables=new LinkedHashMap<String,Type>();
         scope.forEach((name,type)->{if(!name.contains("."))variables.put(name,core(type));});
-        var checked=SourceAnalysis.checkFragment(new FragmentInput("ui-presence",expression(field,scope,tokens),FragmentKind.EXPRESSION,Optional.empty()),new FragmentContext(source,module,variables,Map.of()));
+        var checked=fragments.check(new FragmentInput("ui-presence",expression(field,scope,tokens),FragmentKind.EXPRESSION,Optional.empty()),variables,false);
         valid(checked.snapshot(),field.span());
         Object root=checked.snapshot().node(checked.root().orElseThrow());
         if(!(root instanceof MemberAccessExpr member))return false;
@@ -210,7 +212,7 @@ final class UiSemanticContext {
         // inputs and expression. Rejections still belong to the actual use site.
         var key=new ContextualKey(text,expected,Map.copyOf(variables));
         if(admitted.contains(key))return;
-        var checked=SourceAnalysis.checkFragment(new FragmentInput(span.file().toString(),text,FragmentKind.EXPRESSION,Optional.of(expected)),new FragmentContext(source,module,variables,Map.of()));
+        var checked=fragments.check(new FragmentInput(span.file().toString(),text,FragmentKind.EXPRESSION,Optional.of(expected)),variables,false);
         var error=checked.snapshot().diagnostics().stream().filter(d->d.severity().equals("error")).findFirst();
         if(error.isPresent()) {
             var diagnostic=error.orElseThrow();
@@ -270,7 +272,7 @@ final class UiSemanticContext {
         StringBuilder body=new StringBuilder("if (").append(matching?"":"!(").append(expression(condition,scope,tokens)).append(matching ? ") {\n" : ")) {\n");
         for(int i=0;i<keys.size();i++)body.append("let uiProbe").append(i).append(" = ").append(path(keys.get(i),scope)).append(";\n");
         body.append("}\n");
-        var checked=SourceAnalysis.checkFragment(new FragmentInput("ui-branch",body.toString(),FragmentKind.STATEMENTS,Optional.empty()),new FragmentContext(source,module,variables,Map.of()));
+        var checked=fragments.check(new FragmentInput("ui-branch",body.toString(),FragmentKind.STATEMENTS,Optional.empty()),variables,false);
         valid(checked.snapshot(),condition.span());
         var result=new LinkedHashMap<>(scope);
         var block=(Block)checked.snapshot().node(checked.root().orElseThrow());
