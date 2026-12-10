@@ -69,7 +69,9 @@ final class UiSemanticContext {
             }
             addition.append("}\n");
         }
-        texts.put(module,imports+app.source()+addition);
+        // Views can name application types, but cannot execute application declarations.
+        // Keep the module key and imports so the checker retains nominal identity.
+        texts.put(module,imports+typeEnvironment(app.ast())+addition);
         source=SourceAnalysis.check(texts,UiCheckedSource.CLOSED);
         valid(source,new UiModel.Span(file,1,1));
         source.modules().get(module).checks().symbolTable().symbols().forEach((name,symbol) -> {
@@ -78,6 +80,12 @@ final class UiSemanticContext {
                 displayNames.putIfAbsent(cls.identity(),display);
             }
         });
+    }
+    static String typeEnvironment(ProgramNode program) {
+        var declarations=program.statements().stream().filter(statement ->
+            statement instanceof ImportDeclaration || statement instanceof ClassDeclaration
+                || statement instanceof ExportDeclaration exported && exported.declaration() instanceof ClassDeclaration).toList();
+        return SourcePrinter.print(new ProgramNode(program.span(),declarations)).source();
     }
     private static String importPath(ProgramNode program,String alias) {
         for(var statement:program.statements()) if(statement instanceof ImportDeclaration imported && imported.alias().equals(alias))return imported.modulePath();

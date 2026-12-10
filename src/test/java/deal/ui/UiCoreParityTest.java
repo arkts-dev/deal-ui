@@ -41,7 +41,23 @@ public final class UiCoreParityTest {
         expect("UI1010", () -> UiParser.parsePack(ROOT.resolve("error.pack"), "export class Error {}"));
         expect("UI1010", () -> UiParser.parsePack(ROOT.resolve("bad.pack"), "export class Props {x: number; x: string;}"));
         expect("UI2036", () -> check("export class State {}export class Other {}export class Go {}\n// @ui-update\nexport function go(s: Other, a: Go): Other {return s;}", "ui.Data(value: 0)", "number", ""));
+        typeEnvironmentOmitsExecutableDeclarations();
         System.out.println("UiCoreParityTest: core compatibility, members, declarations and root-state handlers");
+    }
+    private static void typeEnvironmentOmitsExecutableDeclarations() {
+        var checker = new UiChecker();
+        var file = ROOT.resolve("app.deal");
+        String logic = "class Item { value?: string; } export class State { items: readonly Item[]; } "
+                + "export function helper(): string { return \"body\"; } " + INITIALIZER;
+        checker.parseDeal(file, logic);
+        var app = checker.sourceSnapshot().modules().get(file.toString());
+        String declarations = UiSemanticContext.typeEnvironment(app.ast());
+        if (declarations.contains("function") || declarations.contains("body"))
+            throw new AssertionError("Executable declarations leaked into the view type environment");
+        check(logic.substring(0, logic.length() - INITIALIZER.length()),
+                "ui.Data(value: state.items.length)", "number", "");
+        expect("E5003", () -> check("export class State {} function broken(): number { return \"wrong\"; }",
+                "ui.Data(value: 0)", "number", ""));
     }
     private static void rejects(String from, String to) {
         expect("UI2031", () -> check("export class State {a: " + from + ";}", "H(v: state.a)", "number",

@@ -32,7 +32,7 @@ public final class UiImportedTypesTest {
         Files.createDirectories(staged.resolve("src"));
         Files.writeString(staged.resolve("provider-0.d.deal"),"export function value(): Promise<number>;");
         Files.writeString(staged.resolve("deal.json"),"{\"languageVersion\":\"1.6\",\"moduleRoots\":[\"src\"],\"externals\":{\"host/reading\":{\"declaration\":\"provider-0.d.deal\"}}}");
-        String external="import * as host from \"host/reading\"; export class State {n: number;} export async function read(): Promise<number> {return await host.value();}";
+        String external="import * as host from \"host/reading\"; export class State {n: number;} export function initialState(): State {return {n:0};} export async function read(): Promise<number> {return await host.value();}";
         Files.writeString(staged.resolve("src/app.deal"),external);
         var checked=UiSourceGenerator.generate(staged.resolve("src/app.dealui"),"import * as app from \"./app\"; import * as ui from \"./pack\"; // @ui-root\nexport view Root(state: app.State): View {ui.Data(value: state.n)}",
             staged.resolve("src/app.deal"),external,Map.of("./pack",UiParser.parsePack(staged.resolve("pack"),"export class Props {value: number;}export component Data(props: Props): View;")),Path.of("."));
