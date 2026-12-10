@@ -101,25 +101,29 @@ final class UiCheckedSource {
         var contracts = new LinkedHashMap<BindingRef,EffectAnalysis.ExternalMemory>();
         var roots = new LinkedHashMap<BindingRef,UiModel.Handler>();
         var parameters = new HashMap<BindingRef,Set<BindingRef>>();
-        for (var reference : source.references()) if (reference.kind() == ReferenceKind.DECLARATION && reference.target().isPresent()) {
-            BindingRef binding = reference.target().orElseThrow();
-            Object declaration = source.node(source.binding(binding).declaration());
-            if (!(declaration instanceof FunctionDeclaration function)) continue;
-            if (!binding.module().equals(module)) {
-                var contract = externalMemory.getOrDefault(binding.module(), Map.of()).get(function.name());
-                if (contract != null && function.isExternal()) contracts.put(binding, contract);
-                continue;
+        var declarations = new IdentityHashMap<Object,BindingRef>();
+        for (var ref : source.references()) if (ref.kind() == ReferenceKind.DECLARATION && ref.target().isPresent())
+            declarations.put(source.node(ref.occurrence()), ref.target().orElseThrow());
+        var handlersByName = new HashMap<String,UiModel.Handler>();
+        handlers.forEach(handler -> handlersByName.put(handler.name(), handler));
+        source.modules().forEach((path, checked) -> {
+            for (var statement : checked.ast().statements()) {
+                var declaration = statement instanceof ExportDeclaration exported ? exported.declaration() : statement;
+                if (!(declaration instanceof FunctionDeclaration function)) continue;
+                BindingRef binding = declarations.get(function);
+                if (!path.equals(module)) {
+                    var contract = externalMemory.getOrDefault(path, Map.of()).get(function.name());
+                    if (contract != null && function.isExternal()) contracts.put(Objects.requireNonNull(binding), contract);
+                    continue;
+                }
+                var handler = handlersByName.get(function.name());
+                if (handler == null) continue;
+                roots.put(Objects.requireNonNull(binding), handler);
+                var borrowed = new LinkedHashSet<BindingRef>();
+                function.params().stream().limit(2).map(declarations::get).filter(Objects::nonNull).forEach(borrowed::add);
+                parameters.put(binding, borrowed);
             }
-            var handler = handlers.stream().filter(h -> h.name().equals(function.name())).findFirst().orElse(null);
-            if (handler == null) continue;
-            roots.put(binding, handler);
-            var borrowed = new LinkedHashSet<BindingRef>();
-            for (var candidate : source.references()) if (candidate.kind() == ReferenceKind.DECLARATION && candidate.target().isPresent()) {
-                Object node = source.node(source.binding(candidate.target().orElseThrow()).declaration());
-                if (function.params().stream().limit(2).anyMatch(p -> p == node)) borrowed.add(candidate.target().orElseThrow());
-            }
-            parameters.put(binding, borrowed);
-        }
+        });
         if (roots.size()!=handlers.size() || parameters.values().stream().anyMatch(p -> p.size()!=2))
             throw new IllegalStateException("Checked handler declaration/parameter inventory is incomplete");
         EffectAnalysis.summarize(source, roots.keySet(), contracts).forEach((root, summary) -> {

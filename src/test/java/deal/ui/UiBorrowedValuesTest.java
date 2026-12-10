@@ -66,6 +66,10 @@ public final class UiBorrowedValuesTest {
         try { new UiChecker().parseDeal(Path.of("shadowed.deal"),shadowed); throw new AssertionError("shadowed mutation admitted"); }
         catch(UiDiagnostic error) { if(!error.code().equals("UI2050")) throw error; checks++; }
 
+        // Shadowing parameter spellings must not replace the handler's borrowed roots.
+        accept("let helper = (state: State, action: Go): State => { state.ns[0] = 9; return state; };");
+        reject("let helper = (state: State, action: Go): State => state; state.ns[0] = 9;");
+
         // A checked but unverified host boundary stays rejected and identifies the
         // owning handler and the exact core unknown, rather than a generic purity error.
         Path external = Files.createTempDirectory("ui-borrow-external-");
