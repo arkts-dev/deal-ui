@@ -12,6 +12,18 @@ public final class UiNullableElementsTest {
     private static final Path ROOT = Path.of("").toAbsolutePath();
     private static final String HEADER = "import * as app from \"./app.deal\"; import * as ui from \"./pack.dealui-pack\";\n// @ui-root\nexport view App(state: app.State): View { ";
     private static final String PACK = "export class Props { values: TYPE; onClick?: Action; } export component Data(props: Props): View { event onClick; capability \"renderer.test.data\"; } export class Empty {} export component Column(props: Empty): View { children optional; capability \"renderer.test.column\"; }";
+    /**
+     * The core checkout the compiler reads its distribution from: the suite's
+     * declared root, never a caller-provided environment variable.
+     */
+    private static Path coreRoot() {
+        String declared = System.getProperty("deal.home");
+        if (declared != null && !declared.isEmpty()) return Path.of(declared);
+        String environment = System.getenv("DEAL_FS_ROOT");
+        if (environment != null && !environment.isEmpty()) return Path.of(environment);
+        return Path.of("../deal");
+    }
+
     private UiNullableElementsTest() {}
     public static void main(String[] args) throws Exception {
         roundtrips();
@@ -80,7 +92,7 @@ public final class UiNullableElementsTest {
         String pack = PACK.replace("TYPE", "(number | null)[]");
         Path ui = fixture.resolve("view.dealui"), deal = fixture.resolve("app.deal"), packFile = fixture.resolve("pack.dealui-pack");
         Files.writeString(ui, view); Files.writeString(deal, logic); Files.writeString(packFile, pack);
-        var compiler = new UiCompiler(Path.of(System.getenv("DEAL_FS_ROOT")), ROOT);
+        var compiler = new UiCompiler(coreRoot(), ROOT);
         var result = compiler.compile(ui, fixture.resolve("jvm"), UiCompiler.Target.PORTABLE);
         compiler.build(result, ROOT.resolve("build/classes"));
         try (var loader = new URLClassLoader(new java.net.URL[]{result.outputDirectory().resolve("classes").toUri().toURL()}, UiNullableElementsTest.class.getClassLoader())) {

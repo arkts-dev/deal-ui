@@ -771,7 +771,23 @@ public final class UiFrameworkTest {
     private static JTextField input(Component component) { if (component instanceof JTextField value) return value; if (component instanceof Container container) for (Component child : container.getComponents()) { JTextField found = input(child); if (found != null) return found; } return null; }
     private static JComponent named(Component component, String name, String text) { if (component instanceof JLabel label && label.getName().equals(name) && label.getText().equals(text)) return label; if (component instanceof Container container) for (Component child : container.getComponents()) { JComponent found = named(child, name, text); if (found != null) return found; } return null; }
     private static Path runtimeClasses() throws Exception { return Path.of(UiBridge.class.getProtectionDomain().getCodeSource().getLocation().toURI()); }
-    private static Path fsRoot() { String value = System.getenv("DEAL_FS_ROOT"); return value == null ? Path.of("../deal") : Path.of(value); }
+    /**
+     * The core checkout this suite compiles with: the suite's declared root
+     * first, then the caller's environment, then the sibling convention. A
+     * missing checkout is named as such instead of failing later as an
+     * unbuilt compiler.
+     */
+    private static Path fsRoot() {
+        String declared = System.getProperty("deal.home");
+        Path root = declared != null && !declared.isEmpty() ? Path.of(declared)
+            : System.getenv("DEAL_FS_ROOT") != null ? Path.of(System.getenv("DEAL_FS_ROOT"))
+            : Path.of("../deal");
+        if (!java.nio.file.Files.isDirectory(root)) {
+            throw new AssertionError("UiFrameworkTest: the core checkout is not configured ("
+                + root.toAbsolutePath() + " is absent); pass -Ddeal.home=<core checkout>");
+        }
+        return root;
+    }
     private static void copyTree(Path source, Path target) throws Exception { try (var files = Files.walk(source)) { for (Path file : files.toList()) { Path destination = target.resolve(source.relativize(file)); if (Files.isDirectory(file)) Files.createDirectories(destination); else Files.copy(file, destination); } } }
     private static void recreate(Path path) throws Exception { if (Files.exists(path)) try (var files = Files.walk(path)) { for (Path file : files.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(file); } Files.createDirectories(path); }
     private static void check(boolean condition, String message) { if (!condition) throw new AssertionError(message); passed++; }
