@@ -16,7 +16,7 @@ Query before addView/removal. Use semantic operations, not client text insertion
 
 ## Application ownership
 
-Applications must be expressible in .deal logic and .dealui views without app-specific JS/CSS/Java/Kotlin/Canvas/generated-output edits. Native code implements reusable runtime/renderers/components/capabilities. Generated output remains an implementation detail.
+Applications must be expressible in .deal logic and .dealui views without app-specific JS/CSS/Java/Kotlin/Canvas/generated-output edits. Native code implements reusable runtime/renderers/components/capabilities. Generated output remains an implementation detail. Generated .deal and .dealui source comes only from UiSourceGenerator.generate / UiDealGenerator (generateSession, generateJvm); UI code never builds DEAL source by string concatenation.
 
 Keep views declarative: no array literals/indexing, mutation, arbitrary calls, renderer objects or imperative scripting. ForEach(source, item: Type, key: item.id) uses exact T[], explicit item type and unique numeric/string keys. DEAL prepares filtering/sorting/visibility/procedural collections. Before expanding the grammar, demonstrate the missing case and measure keyed reconciliation.
 

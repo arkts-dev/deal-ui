@@ -296,6 +296,10 @@ export token spaceMd: Space;
 
 The session and disposable checker share this codec. Restoration allocates a fresh graph, validates identities, references, fields and types before returning it, and preserves aliases/cycles, optional absence, UTF-16 and binary64 special values. Hosts load the inventory alongside compiled modules and supply it to the session; missing inventories are not a compatibility lane. This transport does not establish authoritative-only persistence, pending-work invalidation or permission/currentness policy.
 
+## Source generation
+
+Generated `.deal` and `.dealui` source comes only from `UiSourceGenerator.generate` and `UiDealGenerator` (`generateSession`, `generateJvm`); UI code never builds DEAL source by concatenation. The generator covers a checked `.dealui` application's bridge augmentation and view entry, not an embedding's own `AppState` or catalogue `run_*` exports.
+
 ## Portable renderer bridge
 
 The compiler's portable renderer target produces `UiPortableBridge`. It preserves closed typed action dispatch, store policy, effects, reconciliation patches, state snapshots, and the checked component tree without depending on Swing or AWT. Every generated bridge exposes compiler-owned `checkedMetadata()` containing the root state, reachable input and completion actions, used components and capabilities, and imported pack versions and SHA-256 digests. An Android or other native host uses this metadata instead of scanning generated source.

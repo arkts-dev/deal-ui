@@ -132,8 +132,6 @@ public final class CanonicalCompiler {
         }).toList();
     }
 
-    public record CanonicalBootstrap(String deal, String dealUi) {}
-
     public record EditContract(
             String code,
             SemanticId ownerId,
@@ -179,41 +177,6 @@ public final class CanonicalCompiler {
     public static ComponentPackSnapshot inspectComponentPack(String packSource) {
         return componentPackSnapshot(UiParser.parsePack(
                 Path.of("/generated/platform-ui.dealui-pack"), packSource));
-    }
-
-    /** Creates the smallest valid source pair for compiler-mediated greenfield generation. */
-    public static CanonicalBootstrap bootstrapCanonicalApp(
-            String packSource,
-            String packSpecifier) {
-        UiModel.PackModule pack = UiParser.parsePack(
-                Path.of("/generated/platform-ui.dealui-pack"), packSource);
-        UiModel.Component root = pack.components().values().stream()
-                .filter(component -> component.contracts().stream().noneMatch(contract ->
-                        contract instanceof UiModel.Children children && children.required()))
-                .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "Component pack has no component suitable for a bootstrap root"));
-        UiModel.PackClass props = pack.classes().get(simpleName(root.propsType()));
-        List<String> arguments = new ArrayList<>();
-        if (props != null) {
-            for (UiModel.Field field : props.fields()) {
-                if (field.optional() || field.defaultValue() != null) continue;
-                arguments.add(field.name() + ": " + defaultExpression(field.type()));
-            }
-        }
-        String deal = "export class AppState { title: string ; }\n"
-                + "export function initialState(): AppState { return {title: \"\"}; }\n";
-        String dealUi = "import * as app from \"./app.deal\";\n"
-                + "import * as ui from \"" + packSpecifier + "\";\n"
-                + "// @ui-root\n"
-                + "export view App(state: app.AppState): View {\n"
-                + "  ui." + root.name() + "(" + String.join(", ", arguments) + ")\n"
-                + "}\n";
-        Inspection checked = inspectCanonicalApp(deal, dealUi, packSource, packSpecifier);
-        if (!checked.valid()) {
-            throw new IllegalStateException("Compiler produced an invalid bootstrap: " + checked.diagnostics());
-        }
-        return new CanonicalBootstrap(deal, dealUi);
     }
 
     private static ComponentPackSnapshot componentPackSnapshot(UiModel.PackModule pack) {
