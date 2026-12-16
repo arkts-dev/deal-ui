@@ -49,6 +49,7 @@ public final class UiDiagnosticsV3Test {
         semantic("ui.Text(value: state.both.title)", "UI2022", "Row", "Row | null | undefined", "state.both.title", "'state.both' may be null or undefined;");
         semantic("ui.Text(value: state.absent.title)", "UI2022", "nonnullable receiver", "undefined", "state.absent.title", "'state.absent' may be undefined;");
         semantic("ForEach(state.count, item: app.Row, key: item.id) { ui.Text() }", "UI2014", "app.Row[]", "number", "state.count");
+        duplicateViewNote();
         batch();
         unicodeAndEvidence();
         cli();
@@ -136,6 +137,22 @@ public final class UiDiagnosticsV3Test {
             check(d.toJson(FILE.getParent()).contains("\"context\":"), "retained context");
             capture(d.toJson(FILE.getParent()));
         }
+    }
+
+    private static void duplicateViewNote() {
+        String declaration = "view Repeated(): View { ui.Text() }";
+        String source = "import * as ui from \"ui\";\n" + declaration + "\n" + declaration;
+        var result = UiCompilerWorkspace.inspect(DEAL, source, PACK, "ui");
+        var diagnostic = result.diagnostics().getFirst();
+        int first = source.indexOf(declaration), second = source.lastIndexOf(declaration);
+        check(diagnostic.code().equals("UI2001"), diagnostic.message());
+        check(diagnostic.range().startScalarOffset() == second && diagnostic.range().endScalarOffset() == second + declaration.length(), "primary range is the duplicate declaration");
+        var note = diagnostic.notes().getFirst();
+        check(note.range().file().equals(diagnostic.range().file()) && note.range().startScalarOffset() == first
+                && note.range().endScalarOffset() == first + declaration.length(), "note points to original declaration");
+        String json = UiDiagnosticJson.encode(result);
+        check(json.contains("First declaration of view 'Repeated'"), "first declaration note survives JSON");
+        capture(json);
     }
 
     private static void batch() {

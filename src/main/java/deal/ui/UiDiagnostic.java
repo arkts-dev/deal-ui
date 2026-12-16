@@ -79,9 +79,9 @@ public final class UiDiagnostic extends RuntimeException {
         return withSources(observed).toJson(projectRoot);
     }
 
-    private UiDiagnostic(String code, String message, Path file, int line, int column,
-                         int endLine, int endColumn, String expected, String actual,
-                         java.util.List<deal.diagnostics.DiagnosticNote> notes) {
+    UiDiagnostic(String code, String message, Path file, int line, int column,
+                 int endLine, int endColumn, String expected, String actual,
+                 java.util.List<deal.diagnostics.DiagnosticNote> notes) {
         this(code, message, file, line, column, endLine, endColumn, expected, actual, notes, "");
     }
 

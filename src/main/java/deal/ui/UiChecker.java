@@ -131,7 +131,17 @@ public final class UiChecker {
         Map<String, UiModel.View> views = new LinkedHashMap<>();
         for (UiModel.View view : viewModule.views()) {
             requireSingleRoot(view.nodes(), view.span());
-            if (views.putIfAbsent(view.name(), view) != null) error("UI2001", "Duplicate view '" + view.name() + "'", view.span());
+            UiModel.View first = views.putIfAbsent(view.name(), view);
+            if (first != null) {
+                var original = first.span();
+                String file = original.file().toString();
+                var range = UiDiagnosticJson.range(file, consumedSources.get(file), original.line(), original.column(),
+                        original.endLine(), original.endColumn());
+                var duplicate = view.span();
+                throw new UiDiagnostic("UI2001", "Duplicate view '" + view.name() + "'", duplicate.file(),
+                        duplicate.line(), duplicate.column(), duplicate.endLine(), duplicate.endColumn(), "", "",
+                        List.of(new deal.diagnostics.DiagnosticNote("First declaration of view '" + view.name() + "'", range)));
+            }
             if (view.root()) {
                 if (!view.exported() || root != null) error("UI2002", "Exactly one exported @ui-root view is required", view.span());
                 root = view;
