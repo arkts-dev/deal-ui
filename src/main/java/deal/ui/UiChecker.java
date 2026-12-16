@@ -443,13 +443,8 @@ public final class UiChecker {
                                  Map<String, String> aliases, Set<String> actions, UiModel.Event event) {
         if (expression instanceof UiModel.Literal) return semantics.type(expression, scope, tokens);
         if (expression instanceof UiModel.PathExpr path) return pathType(path, scope, deal, packClasses, tokens);
-        if (expression instanceof UiModel.Has has) {
+        if (expression instanceof UiModel.Has has && has.path().parts().size() > 1)
             pathType(has.path(), scope, deal, packClasses, tokens);
-            List<String> parts = has.path().parts();
-            if (parts.size() < 2) error("UI2017", "has requires an optional final field, not a parameter", has.span());
-            if (!semantics.optionalField(has.path(), scope, tokens)) error("UI2017", "has requires an optional final field", has.span());
-            return semantics.type(expression, scope, tokens);
-        }
         if (expression instanceof UiModel.Action action) {
             String name = typeNames.getOrDefault(action.name(), action.name());
             UiModel.DealClass declaration = deal.classes().get(name);

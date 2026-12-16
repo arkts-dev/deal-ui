@@ -113,17 +113,21 @@ final class UiSemanticContext {
     UiModel.DealClass declaration(UiModel.TypeRef ref) {
         Type type=core(ref);
         if(!(type instanceof Type.Class cls))return null;
+        var declaration=classDeclaration(cls);
+        var fields=new LinkedHashMap<String,UiModel.Field>();
+        for(var field:declaration.symbol().fields()) {
+            Type checked=declaration.module().checks().selections().annotations().get(field.type());
+            if(checked==null)throw new IllegalStateException("Missing checked field annotation");
+            fields.put(field.name(),new UiModel.Field(field.name(),project(checked),null,
+                new UiModel.Span(Path.of(field.span().file()),field.span().startLine(),field.span().startColumn()),field.optional()));
+        }
+        return new UiModel.DealClass(cls.name(),fields,true);
+    }
+    private record ClassDeclarationFact(Symbol.ClassSymbol symbol, SourceModule module) {}
+    private ClassDeclarationFact classDeclaration(Type.Class cls) {
         for(var unit:source.modules().values())for(var symbol:unit.checks().symbolTable().symbols().values())
-            if(symbol instanceof Symbol.ClassSymbol selected && selected.identity().equals(cls.identity())) {
-                var fields=new LinkedHashMap<String,UiModel.Field>();
-                for(var field:selected.fields()) {
-                    Type checked=unit.checks().selections().annotations().get(field.type());
-                    if(checked==null)throw new IllegalStateException("Missing checked field annotation");
-                    fields.put(field.name(),new UiModel.Field(field.name(),project(checked),null,
-                        new UiModel.Span(Path.of(field.span().file()),field.span().startLine(),field.span().startColumn()),field.optional()));
-                }
-                return new UiModel.DealClass(cls.name(),fields,true);
-            }
+            if(symbol instanceof Symbol.ClassSymbol selected && selected.identity().equals(cls.identity()))
+                return new ClassDeclarationFact(selected,unit);
         throw new IllegalStateException("Missing checked defining provider");
     }
     private Map<String,UiModel.TypeRef> canonicalScope(Map<String,UiModel.TypeRef> scope) {
@@ -165,19 +169,31 @@ final class UiSemanticContext {
         var checked=fragments.check(new FragmentInput(expression.span().file().toString(),text,FragmentKind.EXPRESSION,Optional.empty()),variables,false);
         expressionValid(checked.snapshot(),expression);
         @SuppressWarnings("unchecked") var root=(NodeRef<ExpressionNode>)checked.root().orElseThrow();
-        return project(checked.snapshot().type(root));
+        var snapshot=checked.snapshot();
+        validatePresence(expression,snapshot.node(root),snapshot.modules().get(module).checks().typeMap());
+        return project(snapshot.type(root));
     }
-    boolean optionalField(UiModel.PathExpr field,Map<String,UiModel.TypeRef> scope,Map<String,UiModel.Token> tokens) {
-        var owner=new UiModel.PathExpr(field.parts().subList(0,field.parts().size()-1),field.span());
-        if(core(type(owner,scope,tokens)) instanceof Type.Table)return true;
-        var variables=new LinkedHashMap<String,Type>();
-        scope.forEach((name,type)->{if(!name.contains("."))variables.put(name,core(type));});
-        var checked=fragments.check(new FragmentInput("ui-presence",expression(field,scope,tokens),FragmentKind.EXPRESSION,Optional.empty()),variables,false);
-        valid(checked.snapshot(),field.span());
-        Object root=checked.snapshot().node(checked.root().orElseThrow());
-        if(!(root instanceof MemberAccessExpr member))return false;
-        Object selected=checked.snapshot().modules().get(module).checks().selections().members().get(member);
-        return selected instanceof ClassField declaration && declaration.optional();
+    // Pair UI operators with their checked DEAL projection. In particular, use
+    // the receiver type at each has site, after DEAL's short-circuit refinements.
+    private void validatePresence(UiModel.Expr expression,ExpressionNode checked,Map<ExpressionNode,Type> types) {
+        if(expression instanceof UiModel.Has has) {
+            var presence=(HasExpr)checked;
+            Type receiver=types.get(presence.object());
+            if(receiver instanceof Type.Table)return;
+            if(receiver instanceof Type.Class cls && classDeclaration(cls).symbol().fields().stream()
+                    .anyMatch(field->field.name().equals(presence.field()) && field.optional()))return;
+            throw presenceError(has,"has requires an optional final field");
+        } else if(expression instanceof UiModel.Unary unary) {
+            validatePresence(unary.operand(),((UnaryExpr)checked).expr(),types);
+        } else if(expression instanceof UiModel.Binary binary) {
+            var operation=(BinaryExpr)checked;
+            validatePresence(binary.left(),operation.left(),types);
+            validatePresence(binary.right(),operation.right(),types);
+        }
+    }
+    private static UiDiagnostic presenceError(UiModel.Has has,String message) {
+        var span=has.span();
+        return new UiDiagnostic("UI2017",message,span.file(),span.line(),span.column(),span.endLine(),span.endColumn(),"", "");
     }
     void construction(Map<String,UiModel.Expr> fields,UiModel.TypeRef expected,Map<String,UiModel.TypeRef> scope,Map<String,UiModel.Token> tokens,UiModel.Span span,String code) {
         var variables=new LinkedHashMap<String,Type>();
@@ -332,6 +348,7 @@ final class UiSemanticContext {
         },expressionNode(binary.right(),scope,tokens));
         if(expr instanceof UiModel.Has has) {
             var parts=has.path().parts();
+            if(parts.size()<2)throw presenceError(has,"has requires an optional final field, not a parameter");
             return new CallExpr(span,new MemberAccessExpr(span,new IdentifierExpr(span,"Object"),"hasOwn"),List.of(pathNode(parts.subList(0,parts.size()-1),scope),new LiteralExpr(span,new LiteralValue.StringLiteral(parts.getLast()))));
         }
         throw new IllegalArgumentException("UI actions require event context");
