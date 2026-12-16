@@ -22,6 +22,20 @@ public final class UiActionForwardingTest {
         try { UiSourceGenerator.generate(project.resolve("view.dealui"), view, project.resolve("app.deal"), logic,
                 Map.of("./pack", UiParser.parsePack(project.resolve("pack"), pack.replace("payload: number", "payload: string"))), Path.of(".")); throw new AssertionError("Forwarded payload mismatch admitted"); }
         catch (UiDiagnostic expected) { if (!expected.code().equals("UI2031")) throw expected; }
-        System.out.println("UiActionForwardingTest: multi-hop Action forwarding binds and validates final event payload");
+        var noEvent = Map.of("./pack", UiParser.parsePack(project.resolve("pack"), pack.replace("event click(payload: number);", "")));
+        String direct = view.substring(0, view.indexOf("{Helper")) + "{ui.Button(click: action app.Go {n: 1})}";
+        for (String invalid : new String[]{direct, view}) {
+            try {
+                UiSourceGenerator.generate(project.resolve("view.dealui"), invalid, project.resolve("app.deal"), logic, noEvent, Path.of("."));
+                throw new AssertionError("Action binding without an event was admitted");
+            } catch (UiDiagnostic error) {
+                if (!error.code().equals("UI2013") || !error.expected().equals("event click")) throw error;
+                var range = error.diagnostics().getFirst().range();
+                String binding = invalid.substring(range.startScalarOffset(), range.endScalarOffset());
+                if (!binding.equals(invalid == direct ? "action app.Go {n: 1}" : "click"))
+                    throw new AssertionError("Expected the offending binding, got " + binding);
+            }
+        }
+        System.out.println("UiActionForwardingTest: multi-hop payloads work; direct and forwarded bindings require a pack event");
     }
 }

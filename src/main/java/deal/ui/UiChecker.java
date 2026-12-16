@@ -357,6 +357,10 @@ public final class UiChecker {
                 for (Map.Entry<String, UiModel.Expr> argument : call.arguments().entrySet()) {
                     UiModel.Field field = props.fields().stream().filter(value -> value.name().equals(argument.getKey())).findFirst().orElseThrow();
                     UiModel.Event event = events.get(argument.getKey());
+                    if (field.type().name().equals("Action") && event == null)
+                        throw mismatch("UI2013", "Action prop '" + call.name() + "." + argument.getKey()
+                                        + "' requires an event clause in the pack", argument.getValue().span(),
+                                "event " + argument.getKey(), "no event declaration");
                     checkAssignable(type(argument.getValue(), scope, deal, packClasses, tokens, aliases, actions, event), field.type(), argument.getValue().span());
                     if (event != null && event.payload() != null
                             && hasHostCapability(component)

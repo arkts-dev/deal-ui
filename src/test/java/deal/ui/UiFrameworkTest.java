@@ -600,7 +600,7 @@ public final class UiFrameworkTest {
             "export class ItemProps { text: string ; onClick?: Action; }\n" +
             "export component NavigationBar(props: Empty): View { children required NavigationItem; capability \"renderer.navigation\"; }\n" +
             "export component NavigationItem(props: ItemProps): View { event onClick; capability \"renderer.navigation.item\"; }\n" +
-            "export component Text(props: ItemProps): View { capability \"renderer.text\"; }\n";
+            "export component Text(props: ItemProps): View { event onClick; capability \"renderer.text\"; }\n";
         String valid = "import * as app from \"./gallery\";\nimport * as ui from \"./platform-ui.dealui-pack\";\n" +
             "// @ui-root\nexport view App(state: app.State): View { ui.NavigationBar() { When(state.active) { ForEach(state.items, item: app.Item, key: item.id) { ui.NavigationItem(text: item.title, onClick: action app.Select { id: item.id }) } } Else { ui.NavigationItem(text: \"Empty\", onClick: action app.Select { id: 0 }) } } }\n";
         expectValid(root, valid, logic, uiPack, "typed children accept direct, conditional, and repeated item components");
@@ -612,7 +612,7 @@ public final class UiFrameworkTest {
             "export component Canvas(props: Empty): View { children required Rectangle | Circle; }\n" +
             "export component Rectangle(props: ShapeProps): View { parent required Canvas; event onClick; }\n" +
             "export component Circle(props: ShapeProps): View { parent required Canvas; }\n" +
-            "export component Text(props: ShapeProps): View;\n";
+            "export component Text(props: ShapeProps): View { event onClick; }\n";
         String graphics = "import * as app from \"./gallery\";\nimport * as ui from \"./platform-ui.dealui-pack\";\n" +
             "// @ui-root\nexport view App(state: app.State): View { ui.Canvas() { When(state.active) { ForEach(state.items, item: app.Item, key: item.id) { ui.Rectangle(text: item.title, onClick: action app.Select { id: item.id }) } } Else { ui.Circle(text: \"Empty\") } } }\n";
         expectValid(root, graphics, logic, graphicsPack,
