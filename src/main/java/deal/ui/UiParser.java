@@ -177,7 +177,8 @@ public final class UiParser {
     private List<UiModel.Node> nodes() {
         T open=peek(); require("{");
         List<UiModel.Node> result = new ArrayList<>();
-        while (!match("}")) result.add(node());
+        while (!at("}") && !at(K.EOF)) result.add(node());
+        require("}");
         lastBody=span(open);
         return List.copyOf(result);
     }
@@ -500,7 +501,8 @@ public final class UiParser {
                     value=Double.toString(number);
                 }
             }
-            selected.put(start,new T(kind,value,line,column,cursor.line(),Math.max(1,cursor.column()-1)));
+            // An EOF diagnostic points to an insertion, not a character after the source.
+            selected.put(start,new T(kind,value,line,column,cursor.line(),kind==K.EOF ? column-1 : Math.max(1,cursor.column()-1)));
         }
         for(var diagnostic:core.diagnostics()) if(diagnostic.code().equals("E1004")||diagnostic.code().equals("E1003")||diagnostic.code().equals("E1052"))
             throw new UiDiagnostic(diagnostic.code().equals("E1004")?"UI1011":"UI1012",diagnostic.message(),Path.of("<source>"),diagnostic.range().startLine(),diagnostic.range().startColumn());
@@ -511,7 +513,8 @@ public final class UiParser {
             if(!result.isEmpty()) {
                 var previous=result.getLast();
                 String spelling=previous.text()+token.text();
-                if(previous.endLine()==token.line() && previous.endColumn()+1==token.column() && List.of("<<",">>",">>>").contains(spelling)) {
+                if(previous.kind()==K.SYMBOL && token.kind()==K.SYMBOL && previous.endLine()==token.line()
+                        && previous.endColumn()+1==token.column() && List.of("<<",">>",">>>").contains(spelling)) {
                     result.set(result.size()-1,new T(K.SYMBOL,spelling,previous.line(),previous.column(),token.endLine(),token.endColumn()));
                     continue;
                 }

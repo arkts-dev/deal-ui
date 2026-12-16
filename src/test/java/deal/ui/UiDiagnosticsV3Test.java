@@ -28,6 +28,7 @@ public final class UiDiagnosticsV3Test {
             expression("state.count " + op + " 1", "UI1031", op);
         expression("state.count++", "UI1031", "++");
         expression("state.count--", "UI1031", "--");
+        unclosedViewBlocks();
         for (String value : List.of("[1]", "{value: 1}", "`value ${state.count}`")) expression(value, "UI1024", value.substring(0, 1));
         expression("<Text />", "UI1021", "<");
         reject("export view App(): View { if (true) {} }", "UI1021", "if");
@@ -55,6 +56,22 @@ public final class UiDiagnosticsV3Test {
             UiParser.parseViews(FILE, PREFIX + "\"" + literal + "\") }"); checks++;
         }
         System.out.println("UiDiagnosticsV3Test: " + checks + " checks passed");
+    }
+
+    private static void unclosedViewBlocks() {
+        String header = "export view App(): View {";
+        for (String body : List.of("", " ui.Text()", " ui.Column() {\n", " When(true) { ui.Text() } Else {\n  ",
+                " ForEach(state.rows, row: app.Row, key: row.id) {")) {
+            String source = header + body;
+            try { UiParser.parseViews(FILE, source); throw new AssertionError("Accepted " + source); }
+            catch (UiDiagnostic d) {
+                check(d.code().equals("UI1009") && d.expected().equals("}") && d.actual().equals("end of input"), d.format());
+                var range = d.diagnostics().getFirst().range();
+                check(range.startScalarOffset() == source.length() && range.endScalarOffset() == source.length(), "closing brace insertion point: " + range);
+                capture(d.toJson(FILE.getParent()));
+            }
+        }
+        reject(header + " ui.Text(", "UI1023", "");
     }
 
     private static void expression(String expression, String code, String token) { reject(PREFIX + expression + ") }", code, token); }
