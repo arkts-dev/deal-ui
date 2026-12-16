@@ -190,7 +190,7 @@ public final class UiChecker {
         Map<String, UiModel.Handler> effectPolicies = handlers(deal.handlers(), "ui-effect-policy");
         Map<String, UiModel.Handler> effectFailures = handlers(deal.handlers(), "ui-effect-failure");
         validateCheckedHandlerStates(updates, effects, stateType);
-        Set<String> reachableActions = new LinkedHashSet<>();
+        Map<String, UiModel.Span> reachableActions = new LinkedHashMap<>();
         Map<String, UiModel.TypeRef> scope = new LinkedHashMap<>();
         scope.put(root.parameters().get(0).name(), new UiModel.TypeRef(stateType, false, false));
         List<UiModel.RenderNode> nodes = lower(root.nodes(), root.name(), scope, views, components, packClasses,
@@ -199,17 +199,22 @@ public final class UiChecker {
         for(var view:views.values()) if(view!=root && view.parameters().stream().noneMatch(p->p.type().name().equals("Action"))) {
             var parameters=new LinkedHashMap<String,UiModel.TypeRef>();
             view.parameters().forEach(p->parameters.put(p.name(),p.type()));
-            lower(view.nodes(),view.name(),parameters,views,components,packClasses,tokens,deal,aliases,new LinkedHashSet<>(),new LinkedHashSet<>());
+            lower(view.nodes(),view.name(),parameters,views,components,packClasses,tokens,deal,aliases,new LinkedHashMap<>(),new LinkedHashSet<>());
         }
         validateParentContracts(nodes, null, components);
-        for (String action : reachableActions) {
-            if (!updates.containsKey(action)) error("UI2005", "Reachable action '" + action + "' requires exactly one @ui-update", root.span());
+        for (var entry : reachableActions.entrySet()) {
+            String action = entry.getKey();
+            if (!updates.containsKey(action)) {
+                var span = entry.getValue();
+                throw new UiDiagnostic("UI2005", "Reachable action '" + action + "' requires exactly one @ui-update",
+                        span.file(), span.line(), span.column(), span.endLine(), span.endColumn(), "", "");
+            }
         }
         Set<String> completionActions = effectCompletion(actions(effects));
         completionActions.addAll(effectCompletion(actions(effectFailures)));
         List<String> unreachableActions = updates.keySet().stream()
             .filter(action -> !allowUnreachableUpdates
-                && !reachableActions.contains(action)
+                && !reachableActions.containsKey(action)
                 && !completionActions.contains(action))
             .toList();
         if (!unreachableActions.isEmpty()) {
@@ -255,7 +260,7 @@ public final class UiChecker {
         });
         requireInitializer(deal, stateType);
         UiModel.CheckedMetadata metadata = new UiModel.CheckedMetadata(stateType,
-            reachableActions.stream().sorted().toList(), completionActions.stream().sorted().toList(),
+            reachableActions.keySet().stream().sorted().toList(), completionActions.stream().sorted().toList(),
             usedComponents.stream().sorted().toList(), capabilities, packVersions, packDigests);
         return new UiModel.CheckedProgram(viewFile, dealFile, root.name(), stateType, views, components,
             packClasses, tokens, deal, nodes, updates, effects, effectPolicies, effectFailures, metadata, semantics);
@@ -290,7 +295,7 @@ public final class UiChecker {
                                             Map<String, UiModel.Component> components,
                                             Map<String, UiModel.PackClass> packClasses, Map<String, UiModel.Token> tokens,
                                             UiModel.DealModule deal, Map<String, String> aliases,
-                                            Set<String> actions, Set<String> viewStack) {
+                                            Map<String, UiModel.Span> actions, Set<String> viewStack) {
         List<UiModel.RenderNode> result = new ArrayList<>();
         int index = 0;
         for (UiModel.Node node : source) {
@@ -313,7 +318,7 @@ public final class UiChecker {
                         }
                         // Validate the body against its declaration before specializing event payloads.
                         lower(view.nodes(), nodeIdentity + "/" + view.name(), declaredScope, views, components,
-                                packClasses, tokens, deal, aliases, new LinkedHashSet<>(), new LinkedHashSet<>(viewStack));
+                                packClasses, tokens, deal, aliases, new LinkedHashMap<>(), new LinkedHashSet<>(viewStack));
                         result.addAll(lower(UiViewBindings.bind(view.nodes(), call.arguments()), nodeIdentity + "/" + view.name(), scope, views, components,
                                 packClasses, tokens, deal, aliases, actions, viewStack));
                         viewStack.remove(view.name());
@@ -454,7 +459,7 @@ public final class UiChecker {
     private UiModel.TypeRef type(UiModel.Expr expression, Map<String, UiModel.TypeRef> scope,
                                  UiModel.DealModule deal, Map<String, UiModel.PackClass> packClasses,
                                  Map<String, UiModel.Token> tokens,
-                                 Map<String, String> aliases, Set<String> actions, UiModel.Event event) {
+                                 Map<String, String> aliases, Map<String, UiModel.Span> actions, UiModel.Event event) {
         if (expression instanceof UiModel.Literal) return semantics.type(expression, scope, tokens);
         if (expression instanceof UiModel.PathExpr path) return pathType(path, scope, deal, packClasses, tokens);
         if (expression instanceof UiModel.Has has && has.path().parts().size() > 1)
@@ -469,7 +474,7 @@ public final class UiChecker {
             // only the contextual construction decides field presence and compatibility.
             for(var value:action.fields().values())type(value,actionScope,deal,packClasses,tokens,aliases,actions,null);
             validateActionConstruction(action, name, actionScope, tokens);
-            actions.add(name);
+            actions.putIfAbsent(name, action.span());
             return primitive("Action");
         }
         return semantics.type(expression, scope, tokens);

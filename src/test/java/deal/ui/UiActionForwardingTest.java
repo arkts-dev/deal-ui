@@ -36,6 +36,19 @@ public final class UiActionForwardingTest {
                     throw new AssertionError("Expected the offending binding, got " + binding);
             }
         }
-        System.out.println("UiActionForwardingTest: multi-hop payloads work; direct and forwarded bindings require a pack event");
+        String missingUpdate = logic.replace("// @ui-update\n", "");
+        for (String source : new String[]{direct, view}) {
+            String binding = source == direct ? "action app.Go {n: 1}" : "action app.Go {n: payload}";
+            // An earlier, unreferenced helper must not supply the reachable action's location.
+            String candidate = source.replace("// @ui-root", "view Unused(): View {ui.Button(click: action app.Go {n: 42})}\n// @ui-root");
+            var inspection = UiCompilerWorkspace.inspect(missingUpdate, candidate, pack, "./pack");
+            var failure = inspection.diagnostics().getFirst();
+            if (!failure.code().equals("UI2005")) throw new AssertionError(failure.message());
+            var range = failure.range();
+            if (range.startScalarOffset() != candidate.indexOf(binding)
+                    || !candidate.substring(range.startScalarOffset(), range.endScalarOffset()).equals(binding))
+                throw new AssertionError("Expected the originating action binding, got " + range);
+        }
+        System.out.println("UiActionForwardingTest: multi-hop payloads work; missing event and update errors identify the binding");
     }
 }
