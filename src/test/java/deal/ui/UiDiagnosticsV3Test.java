@@ -29,6 +29,7 @@ public final class UiDiagnosticsV3Test {
         expression("state.count++", "UI1031", "++");
         expression("state.count--", "UI1031", "--");
         unclosedViewBlocks();
+        presenceCallGuidance();
         for (String value : List.of("[1]", "{value: 1}", "`value ${state.count}`")) expression(value, "UI1024", value.substring(0, 1));
         expression("<Text />", "UI1021", "<");
         reject("export view App(): View { if (true) {} }", "UI1021", "if");
@@ -56,6 +57,27 @@ public final class UiDiagnosticsV3Test {
             UiParser.parseViews(FILE, PREFIX + "\"" + literal + "\") }"); checks++;
         }
         System.out.println("UiDiagnosticsV3Test: " + checks + " checks passed");
+    }
+
+    private static void presenceCallGuidance() {
+        presenceCall("Object.hasOwn(state, \"missing\")", "Use has(state.missing) for an optional field or Record entry on a nonnull receiver");
+        presenceCall("Object.hasOwn(state.row, \"\\u006dissing\")", "Use has(state.row.missing)");
+        for (String value : List.of("state.text.toString()", "other.Object.hasOwn(state, \"missing\")",
+                "Object.hasOwn(state, state.text)", "Object.hasOwn(state, \"not.a.field\")",
+                "Object.hasOwn(state.rows[0], \"title\")", "Object.hasOwn(state, \"missing\", true)",
+                "Object.hasOwn(state \".\" row, \"missing\")", "Object.hasOwn(state,", "Object.hasOwn(state.")) {
+            presenceCall(value, "Compute this value in DEAL and bind a state/row field.");
+        }
+        UiParser.parseViews(FILE, "export view App(state: app.State): View { When(has(state.missing)) { ui.Text() } }");
+    }
+
+    private static void presenceCall(String expression, String guidance) {
+        String source = PREFIX + expression + (expression.endsWith(",") || expression.endsWith(".") ? "" : ") }");
+        try { UiParser.parseViews(FILE, source); throw new AssertionError("Accepted " + source); }
+        catch (UiDiagnostic d) {
+            check(d.code().equals("UI1016") && d.getMessage().contains(guidance), expression + ": " + d.format());
+            capture(d.toJson(FILE.getParent()));
+        }
     }
 
     private static void unclosedViewBlocks() {

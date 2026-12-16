@@ -335,8 +335,33 @@ public final class UiParser {
         if (at(K.STRING)) return new UiModel.Literal(string(), "string", span(start));
         if (at(K.NUMBER)) return new UiModel.Literal(Double.parseDouble(take().text()), "number", span(start));
         UiModel.PathExpr value = path();
-        if (at("(")) fail("UI1016", "Function calls are not supported in view expressions. Compute this value in DEAL and bind a state/row field.", peek());
+        if (at("(")) {
+            String presence = presenceHint(value);
+            fail("UI1016", "Function calls are not supported in view expressions. " + (presence == null
+                    ? "Compute this value in DEAL and bind a state/row field."
+                    : "Use " + presence + " for an optional field or Record entry on a nonnull receiver; otherwise check it in DEAL."), peek());
+        }
         return value;
+    }
+
+    private String presenceHint(UiModel.PathExpr callee) {
+        if (!callee.parts().equals(List.of("Object", "hasOwn"))) return null;
+        int i = position + 1; // Start after '('. The EOF sentinel ends lookahead.
+        if (tokens.get(i).kind() != K.ID) return null;
+        StringBuilder receiver = new StringBuilder(tokens.get(i++).text());
+        while (symbolAt(i, ".")) {
+            if (tokens.get(++i).kind() != K.ID) return null;
+            receiver.append('.').append(tokens.get(i++).text());
+        }
+        if (!symbolAt(i, ",")) return null;
+        T field = tokens.get(++i);
+        if (field.kind() != K.STRING || !field.text().matches("[A-Za-z_$][A-Za-z0-9_$]*") || !symbolAt(i + 1, ")")) return null;
+        return "has(" + receiver + "." + field.text() + ")";
+    }
+
+    private boolean symbolAt(int index, String text) {
+        T token = tokens.get(index);
+        return token.kind() == K.SYMBOL && token.text().equals(text);
     }
 
     private void rejectExpressionToken() {
