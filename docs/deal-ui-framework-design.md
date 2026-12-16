@@ -108,7 +108,7 @@ ComponentContractItem ::=
 
 ChildRequirement ::= 'required' | 'optional'
 EventPayload ::= '(' 'payload' ':' Type ')'
-TokenDeclaration ::= 'export' 'token' Identifier ':' Type ';'
+TokenDeclaration ::= 'export' 'token' Identifier ':' Type '=' UiPackDefault ';'
 ```
 
 Quoted terminals are contextual.
@@ -119,13 +119,12 @@ Quoted terminals are contextual.
 - Views are pure. Paths start at parameters, items, tokens, actions, or payloads; nullable traversal fails.
 - `Else When(b) { ... }` is shorthand for `Else { When(b) { ... } }`, including branch refinements and render identity.
 - Type projection preserves nullability at every array depth, independently of readonly qualifiers: `(T | null)[]` is not `T[] | null`. View/pack annotations, imported DEAL types, checked contracts and generated signatures retain that distinction. Writable arrays require exact element types; readonly views may widen element nullability without changing storage.
-- Event `ActionLiteral` binds declared `payload`.
-- Nominal actions are checked statically and dynamically. `When` takes `boolean`; `ForEach` takes `T[]` and a unique `number|string` key.
-- `View` is only a view/component result; `Action` is only a forwarded view parameter or event prop. Children follow contracts. A typed child contract accepts that component through direct calls, `When`, `ForEach`, and composed views, and rejects every other child root.
-- `UiPackDefault` `QualifiedName` resolves to token.
-- `.dealui` has no array literals, indexing, assignment, or arbitrary function calls. Dynamic collection rendering uses `ForEach`; application DEAL prepares transformed or selected data.
+- Each view renders one root. Root `When` needs both branches; conditions are boolean. Nest `ForEach` inside a container: direct array path, exact element type, stable unique item-rooted number/string key.
+- `View` is a result; `Action` is a forwarded parameter or declared event prop. Actions are checked statically and dynamically. Use `payload` (scalar) or `payload.field` (structured) inside that event’s action literal.
+- Typed children constrain component roots through branches, loops, and helpers; wrapping an allowed child in a disallowed component fails. View calls take no children.
+- Default names resolve to tokens. Views forbid array literals, indexing, assignment, and arbitrary calls; prepare transformed data in DEAL.
 
-```deal
+```dealui
 import * as app from "./counter";
 import * as ui from "platform/ui";
 
@@ -142,22 +141,23 @@ export view Counter(state: app.CounterState): View {
         onClick: action app.IncrementRequested { }
       )
     }
-    ForEach(state.items, item: app.Item, key: item.id) {
-      ui.Button(
-        text: item.title,
-        accessibilityLabel: "Select item",
-        onClick: action app.ItemSelected { id: item.id }
-      )
+    ui.NavigationBar() {
+      ForEach(state.items, item: app.Item, key: item.id) {
+        ItemLink(item: item)
+      }
     }
   }
+}
+
+view ItemLink(item: app.Item): View {
+  ui.NavigationItem(id: item.id, text: item.title,
+    onSelect: action app.ItemSelected { id: payload })
 }
 ```
 
 ## Handlers
 
-Handlers are `sync (S,A)->S` and `async (S,A)->B`. Every reachable action has one update and at most one effect. Handler directives are standalone line comments separated from the declaration’s first token only by whitespace.
-
-A policy without a matching effect must be statically proven not to start one.
+Each reachable action has one update (`sync (S,A)->S`) and at most one effect (`async (S,A)->B`). Standalone handler directives precede declarations with only whitespace between them. An effectless policy must be statically proven not to start an effect.
 
 ```deal
 import * as api from "platform/counter";
@@ -242,21 +242,11 @@ Updates return complete candidates without mutation. The state and action parame
 
 ## Components
 
-Pack class defaults below are declarative `.dealui-pack` metadata, not DEAL class field initializers. DEAL v1.6 classes require explicit construction fields; all numeric values use `number` and division is IEEE arithmetic.
+Pack defaults are metadata, not DEAL field initializers.
 
 ```dealui-pack
-export class Space {}
-export class TextStyle {}
-
-export class TextProps {
-  value: string = "";
-  style?: TextStyle;
-}
-
-export class IntTextProps {
-  value: number = 0;
-  style?: TextStyle;
-}
+export class Space { value: number; }
+export class IntTextProps { value: number = 0; }
 
 export class ButtonProps {
   text: string = "";
@@ -269,8 +259,8 @@ export class ColumnProps {
 }
 
 export class EmptyProps {}
+export class NavigationItemProps { id: number; text: string; onSelect: Action; }
 
-export component Text(props: TextProps): View;
 export component IntText(props: IntTextProps): View;
 export component Spinner(props: EmptyProps): View;
 
@@ -287,7 +277,11 @@ export component NavigationBar(props: EmptyProps): View {
   children required NavigationItem;
 }
 
-export token spaceMd: Space;
+export component NavigationItem(props: NavigationItemProps): View {
+  event onSelect(payload: number);
+}
+
+export token spaceMd: Space = { value: 14 };
 ```
 
 ## JavaScript checkpoints

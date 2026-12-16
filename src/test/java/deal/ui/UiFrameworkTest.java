@@ -21,6 +21,7 @@ public final class UiFrameworkTest {
         numericLiteralRoundTrip(root);
         Path outputs = root.resolve("build/test-outputs");
         recreate(outputs);
+        compileFrameworkGuide(root, outputs.resolve("framework-guide"));
         UiCompiler compiler = new UiCompiler(fsRoot());
         UiCompiler.Result result = compiler.compile(root.resolve("examples/museum/gallery.dealui"), outputs.resolve("gallery"));
         compiler.build(result, runtimeClasses());
@@ -278,6 +279,33 @@ public final class UiFrameworkTest {
         String generated = Files.readString(result.generatedDirectory().resolve("Ui_application.java"));
         check(generated.contains("Class.forName(\"HostStorage\")") && generated.contains("__host$host$istorage$save"), "typed host/storage effects compile through the portable Deal UI pipeline");
         check(Files.isRegularFile(result.outputDirectory().resolve("bindings/storage.d.deal")) && Files.readString(result.outputDirectory().resolve("deal.json")).contains("\"host/storage\""), "storage declaration and external binding are staged deterministically");
+    }
+
+    private static void compileFrameworkGuide(Path root, Path project) throws Exception {
+        String guide = Files.readString(root.resolve("docs/deal-ui-framework-design.md"));
+        String view = example(guide, "dealui"), logic = example(guide, "deal"), pack = example(guide, "dealui-pack");
+        String api = "export function increment(value: number): Promise<number>;";
+        Files.createDirectories(project);
+        Path viewFile = project.resolve("counter.dealui"), dealFile = project.resolve("counter.deal");
+        var packs = java.util.Map.of("platform/ui", UiParser.parsePack(project.resolve("platform.dealui-pack"), pack));
+        var result = UiSourceGenerator.generate(viewFile, view, dealFile, logic, packs, root,
+                java.util.Map.of("platform/counter", api));
+        Files.writeString(dealFile, UiSourceGenerator.compilerSource(logic) + "\n" + result.augmentation());
+        Files.writeString(project.resolve("counter.d.deal"), api);
+        Files.writeString(project.resolve("deal.json"), """
+                {"languageVersion":"1.6","moduleRoots":["."],
+                 "externals":{"platform/counter":{"declaration":"counter.d.deal"}}}
+                """);
+        Path entry = project.resolve("entry.deal"), diagnostics = project.resolve("diagnostics.json");
+        Files.writeString(entry, result.source());
+        check(UiTestProject.compile(entry, project.resolve("js"), diagnostics) == 0,
+                "Framework guide example compiles: " + diagnostics);
+    }
+
+    private static String example(String guide, String language) {
+        var block = java.util.regex.Pattern.compile("(?ms)^```" + language + "\\n(.*?)^```$").matcher(guide);
+        if (!block.find()) throw new AssertionError("Missing " + language + " example in framework guide");
+        return block.group(1);
     }
 
     private static void compileSemanticExamples(Path root, Path outputs, UiCompiler compiler) throws Exception {
