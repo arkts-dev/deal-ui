@@ -11,7 +11,7 @@ public final class UiDiagnosticsV3Test {
     private static int checks;
     private static final Path FILE = Path.of("/candidate/app.dealui");
     private static final String PREFIX = "export view App(state: app.State): View { ui.Text(value: ";
-    private static final String DEAL = "export class Row { id: number; title: string; } export class State { text: string; count: number; flag: boolean; maybe: Row | null; rows: Row[]; }";
+    private static final String DEAL = "export class Row { id: number; title: string; } export class State { text: string; count: number; flag: boolean; maybe: Row | null; missing?: Row; both?: Row | null; absent: undefined; rows: Row[]; }";
     private static final String PACK = "export class Props { value?: string; } export component Text(props: Props): View; export class Empty {} export component Column(props: Empty): View { children optional; }";
 
     public static void main(String[] args) {
@@ -42,7 +42,10 @@ public final class UiDiagnosticsV3Test {
         semantic("When(state.count && true) { ui.Text() }", "UI2032", "boolean", "number", "state.count");
         semantic("ui.Text(value: true * true)", "UI2032", "number", "boolean", "true");
         semantic("ui.Text(value: state.text - state.text)", "UI2032", "number", "string", "state.text");
-        semantic("ui.Text(value: state.maybe.title)", "UI2022", "Row", "Row | null", "state.maybe.title");
+        semantic("ui.Text(value: state.maybe.title)", "UI2022", "Row", "Row | null", "state.maybe.title", "'state.maybe' may be null;");
+        semantic("ui.Text(value: state.missing.title)", "UI2022", "Row", "Row | undefined", "state.missing.title", "'state.missing' may be undefined;");
+        semantic("ui.Text(value: state.both.title)", "UI2022", "Row", "Row | null | undefined", "state.both.title", "'state.both' may be null or undefined;");
+        semantic("ui.Text(value: state.absent.title)", "UI2022", "nonnullable receiver", "undefined", "state.absent.title", "'state.absent' may be undefined;");
         semantic("ForEach(state.count, item: app.Row, key: item.id) { ui.Text() }", "UI2014", "app.Row[]", "number", "state.count");
         batch();
         unicodeAndEvidence();
@@ -75,6 +78,10 @@ public final class UiDiagnosticsV3Test {
     }
 
     private static void semantic(String node, String code, String expected, String actual, String offending) {
+        semantic(node, code, expected, actual, offending, "");
+    }
+
+    private static void semantic(String node, String code, String expected, String actual, String offending, String message) {
         String source = "import * as app from \"./app\"; import * as ui from \"ui\"; // @ui-root\nexport view App(state: app.State): View { ui.Column() { " + node + " } }";
         var checker = new UiChecker();
         try {
@@ -84,6 +91,7 @@ public final class UiDiagnosticsV3Test {
         } catch (UiDiagnostic d) {
             check(d.code().equals(code), node + ": " + d.format());
             check(d.expected().equals(expected) && d.actual().equals(actual), d.expected() + " / " + d.actual());
+            check(d.getMessage().contains(message), d.getMessage());
             var producer = d.diagnostics().getFirst();
             check(source.substring(producer.range().startScalarOffset(), producer.range().endScalarOffset()).equals(offending), "operand range: " + producer.range());
             check(d.toJson(FILE.getParent()).contains("\"context\":"), "retained context");

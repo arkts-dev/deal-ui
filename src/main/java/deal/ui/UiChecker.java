@@ -475,8 +475,15 @@ public final class UiChecker {
                 path.parts().get(0));
         for (int i = 1; i < path.parts().size(); i++) {
             String fieldName = path.parts().get(i);
-            if (current.nullish()) throw mismatch("UI2022", "Nullable intermediate path access; prepare a nonnullable field in DEAL", path.span(),
-                    typeText(current.withOptional(false)), typeText(current));
+            if (current.nullish()) {
+                String receiver = String.join(".", path.parts().subList(0, i));
+                String nullish = current.optional() && current.undefined() ? "null or undefined"
+                        : current.optional() || current.name().equals("null") && !current.array() ? "null" : "undefined";
+                var nonnull = current.withOptional(false).withUndefined(false);
+                throw mismatch("UI2022", "Path receiver '" + receiver + "' may be " + nullish
+                                + "; guard it or prepare a nonnullable field in DEAL", path.span(),
+                        nonnull.nullish() ? "nonnullable receiver" : typeText(nonnull), typeText(current));
+            }
             if (current.array()) {
                 if (fieldName.equals("length")) { current = primitive("number"); continue; }
                 throw new UiDiagnostic("UI2023", "Arrays expose only length in view paths; use ForEach for elements",
